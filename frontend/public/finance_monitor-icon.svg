@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <!-- finance_monitor: a wallet (the portfolio) with a rising trend line (the returns) -->
+  <defs>
+    <linearGradient id="g" x1="6" y1="24" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3ddc97"/>
+      <stop offset="1" stop-color="#22c4e0"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0f1116"/>
+  <!-- rising trend line with arrow head, above the wallet -->
+  <path d="M10 22l11-9 8 6 15-12" stroke="#3ddc97" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36.5 6.5H45v8.5" stroke="#3ddc97" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- wallet body -->
+  <rect x="7" y="27" width="47" height="30" rx="7" stroke="url(#g)" stroke-width="4.5"/>
+  <!-- clasp flap on the right, with coin -->
+  <path d="M54 36H44a6 6 0 0 0 0 12h10" stroke="url(#g)" stroke-width="4.5" stroke-linejoin="round"/>
+  <circle cx="44.5" cy="42" r="2.8" fill="#a06bff"/>
+</svg>
