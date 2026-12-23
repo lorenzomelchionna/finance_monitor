@@ -17,6 +17,7 @@ Cruscotto personale per monitorare e analizzare un portafoglio di investimenti (
 
 - **Backend**: FastAPI + SQLModel (SQLite) + Alembic, Python 3.12 gestito con [`uv`](https://docs.astral.sh/uv/). Calcoli quantitativi con numpy/scipy. Prezzi/FX/storico via [`yfinance`](https://github.com/ranaroussi/yfinance). Import xlsx con openpyxl.
 - **Frontend**: interfaccia responsive (barra laterale su desktop, barra in basso su telefono), tema chiaro e scuro; React + TypeScript + Vite, TanStack Query, Recharts, client API tipizzato generato da OpenAPI con `openapi-typescript` + `openapi-fetch`.
+- **App Android** (`mobile/`): nativa, Expo + React Native. Usa la stessa API e riusa i calcoli di `frontend/src/lib` e i tipi generati, così le cifre sono le stesse del sito.
 
 ## Architettura
 
@@ -86,11 +87,22 @@ cd frontend
 npm run gen:api   # http://127.0.0.1:8000/openapi.json -> src/api/schema.d.ts
 ```
 
+### App Android
+
+```bash
+cd mobile && npm install
+EXPO_PUBLIC_API_URL=http://localhost:8000 npx expo run:android   # sviluppo, con `adb reverse tcp:8000 tcp:8000`
+scripts/apk.sh                                                    # APK firmato in mobile/dist/
+```
+
+`scripts/apk.sh` legge l'indirizzo del server da `~/.config/finance-monitor-app/server` e tiene lì accanto la chiave di firma. Vanno conservati fuori dalla repo: senza quella chiave il telefono rifiuta gli aggiornamenti dell'app. A ogni nuova versione aumentare `version` e `versionCode` in `app.config.ts`.
+
 ## Test
 
 ```bash
 cd backend && uv run pytest -q
 cd frontend && npm test
+cd mobile && npm test
 ```
 
 ## Limiti noti
