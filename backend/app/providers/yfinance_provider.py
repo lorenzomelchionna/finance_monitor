@@ -62,7 +62,7 @@ class YFinanceProvider:
             if close is None:
                 continue
             close_f = float(close)
-            if close_f != close_f:  # NaN guard
+            if not close_f > 0:  # NaN, or a zero bad tick
                 continue
             points.append(HistoryPoint(date=ts.date().isoformat(), close=close_f))
         return points

@@ -1,13 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { usePortfolioSummary, useRunMontecarlo } from "../api/hooks";
+import { usePortfolioHistory, usePortfolioSummary, useRunMontecarlo } from "../api/hooks";
+import { CalibrationNote } from "../components/CalibrationNote";
 import { FanChart } from "../components/FanChart";
-import { money, percent } from "../lib/format";
+import { amount, money, percent } from "../lib/format";
 import { InfoTip } from "../components/InfoTip";
 import { extractErrorMessage } from "../lib/apiError";
 import { parseLocaleNumber } from "../lib/number";
 
 export function SimulationView() {
   const { data: summary } = usePortfolioSummary();
+  const { data: history, isLoading: historyLoading } = usePortfolioHistory();
   const runMontecarlo = useRunMontecarlo();
 
   const [seedCapital, setSeedCapital] = useState("0");
@@ -73,6 +75,17 @@ export function SimulationView() {
           ventaglio di esiti plausibili, non una previsione. Gli shock mensili sono indipendenti fra
           loro: il modello non riproduce i periodi in cui i cali si susseguono.
         </p>
+
+        {historyLoading && <p className="placeholder calibration">Calcolo i parametri dal tuo storico…</p>}
+        {history?.calibration && (
+          <CalibrationNote
+            calibration={history.calibration}
+            onApply={({ volatility: v, expectedReturn: r }) => {
+              setVolatility(amount(v * 100, 1));
+              if (r !== undefined) setExpectedReturn(amount(r * 100, 1));
+            }}
+          />
+        )}
 
         <form onSubmit={handleSubmit}>
           <div className="form-grid">

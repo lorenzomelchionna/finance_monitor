@@ -9,9 +9,9 @@ Cruscotto personale per monitorare e analizzare un portafoglio di investimenti (
 - **Holdings** — CRUD delle posizioni (ISIN/ticker, quantità, prezzo di carico, valuta); ticker e nome modificabili inline.
 - **Prezzi** — fetch semi-automatico da yfinance con **fallback manuale** per gli strumenti non coperti (tipico per ETF UCITS europei).
 - **Dashboard** — valore totale, capitale investito, P/L, **rendimento semplice** e **rendimento annualizzato (XIRR)** money-weighted; esposizione per valuta; costo di carico e XIRR per singola posizione. Ogni campo ha un tooltip esplicativo.
-- **Storico** — serie storiche di mercato (yfinance, orizzonte fino al massimo disponibile) per l'intero portafoglio e per singolo ETF; selettore orizzonte (1M…MAX), smoothing a media mobile, **marker sui punti di acquisto** e overlay **capitale investito vs valore**.
+- **Storico** — serie storiche di mercato (yfinance, orizzonte fino al massimo disponibile) per l'intero portafoglio e per singolo ETF; selettore orizzonte (1M…MAX), smoothing a media mobile, **marker sui punti di acquisto** e overlay **capitale investito vs valore**. Pannello **rischio e rendimento** sul periodo visibile, al netto dei versamenti: rendimento time-weighted, volatilità, Sharpe e drawdown massimo (evidenziato nel grafico).
 - **Transazioni** — import dell'export Fineco "Movimenti Dossier Titoli" (`.xlsx`); ledger filtrabile con controvalori e **commissioni totali**. Le transazioni alimentano il costo di carico reale, l'XIRR e la ricostruzione del valore storico effettivo.
-- **Simulazione** — Monte Carlo di un PAC (capitale iniziale + contributo mensile, μ/σ configurabili) con fan chart a bande percentili.
+- **Simulazione** — Monte Carlo di un PAC (capitale iniziale + contributo mensile, μ/σ configurabili) con fan chart a bande percentili. μ/σ si possono **calibrare sullo storico** del mix attuale, con l'incertezza della stima.
 
 ## Stack
 
@@ -89,12 +89,14 @@ npm run gen:api   # http://127.0.0.1:8000/openapi.json -> src/api/schema.d.ts
 ## Test
 
 ```bash
-cd backend
-uv run pytest -q
+cd backend && uv run pytest -q
+cd frontend && npm test
 ```
 
 ## Limiti noti
 
+- **Posizioni chiuse**: gli strumenti venduti del tutto non entrano nello storico né nelle metriche di rischio (compare un avviso).
+- **Calibrazione**: applica i pesi di oggi ai prezzi passati. La finestra parte quando gli strumenti con prezzi coprono almeno l'80% del valore attuale (strumenti in valuta diversa o senza storico sono esclusi, con avviso); il rendimento stimato resta molto incerto anche con diversi anni di dati.
 - **Effetto cambio cross-valuta**: senza FX storico, gli strumenti quotati in valuta diversa dall'EUR sono esclusi dall'aggregato storico (mostrati comunque singolarmente). Con sole holding in EUR non è un problema. La scomposizione rendimento asset vs cambio è in roadmap.
 - **yfinance**: API non ufficiale, copertura debole su ETF UCITS europei senza suffisso di borsa → il fallback manuale è essenziale.
 - **XIRR su finestre brevi** (<1 anno) tende a sovrastimare, perché annualizza un periodo corto.

@@ -7,12 +7,15 @@ DB reads, provider calls, currency filtering and result shaping.
 """
 
 from collections import defaultdict
+from dataclasses import asdict
 
 from sqlmodel import Session, select
 
 from app.config import get_settings
 from app.domain.history import actual_portfolio_value, aggregate_portfolio_value
 from app.domain.performance import TxnLike, cumulative_invested
+from app.domain.risk import calibrate, current_mix_returns, held_index
+from app.models.instrument import Instrument
 from app.models.transaction import Transaction
 from app.providers.registry import resolve_history
 from app.services.positions_service import get_positions
@@ -85,6 +88,8 @@ def get_portfolio_history(session: Session) -> dict:
             if instrument_deltas
             else {}
         )
+        # Flow-neutral, and flat while the position is closed.
+        instrument_index = held_index({iid: pairs}, {iid: instrument_deltas})
         series_out.append(
             {
                 "instrument_id": iid,
@@ -97,6 +102,7 @@ def get_portfolio_history(session: Session) -> dict:
                         "close": c,
                         "invested": inv,
                         "position_value": position_value_by_date.get(d),
+                        "index": instrument_index.get(d),
                     }
                     for (d, c), inv in zip(pairs, invested_series)
                 ],
@@ -109,6 +115,13 @@ def get_portfolio_history(session: Session) -> dict:
             warnings.append(
                 f"{instrument.name}: quotato in {instrument.currency}, escluso dall'aggregato "
                 f"(conversione storica {instrument.currency}->{base_currency} non ancora supportata)."
+            )
+
+    # Sold-out instruments are not positions, so nothing above covers them.
+    for instrument in session.exec(select(Instrument)).all():
+        if instrument.included and instrument.id in txns_by_instrument and instrument.id not in instruments:
+            warnings.append(
+                f"{instrument.name}: posizione chiusa, esclusa da storico, rendimento e drawdown."
             )
 
     aggregated_ids = set(aggregate_input.keys())
@@ -125,19 +138,42 @@ def get_portfolio_history(session: Session) -> dict:
 
     if deltas_by_instrument:
         aggregate = actual_portfolio_value(aggregate_input, dict(deltas_by_instrument))
+        index_by_date = held_index(aggregate_input, dict(deltas_by_instrument))
     else:
         aggregate = aggregate_portfolio_value(aggregate_input, quantities)
+        # Fixed basket, no flows: the value itself is the index.
+        base = aggregate[0].value if aggregate else 0.0
+        index_by_date = {vp.date: vp.value / base for vp in aggregate} if base > 0 else {}
 
     # Cumulative invested capital aligned to the aggregate's dates.
     aggregate_dates = [vp.date for vp in aggregate]
     invested = cumulative_invested(txn_likes, aggregate_dates)
 
+    mix = current_mix_returns(aggregate_input, quantities)
+    calibration = calibrate(mix) if mix else None
+
     return {
         "base_currency": base_currency,
         "series": series_out,
         "portfolio": [
-            {"date": vp.date, "value": vp.value, "invested": inv}
+            {
+                "date": vp.date,
+                "value": vp.value,
+                "invested": inv,
+                "index": index_by_date.get(vp.date),
+            }
             for vp, inv in zip(aggregate, invested)
         ],
+        "calibration": (
+            {
+                **asdict(calibration),
+                "late_instruments": [instruments[iid].name for iid in mix.late_instruments],
+                "missing_instruments": [
+                    i.name for iid, i in instruments.items() if iid not in aggregate_input
+                ],
+            }
+            if calibration
+            else None
+        ),
         "warnings": warnings,
     }

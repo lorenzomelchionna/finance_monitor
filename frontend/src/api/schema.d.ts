@@ -287,6 +287,36 @@ export interface components {
             /** File */
             file: string;
         };
+        /**
+         * CalibrationOut
+         * @description Historical statistics of today's mix, for seeding the simulation.
+         *     See domain/risk.py for why `cagr` and `expected_annual_return`
+         *     differ.
+         */
+        CalibrationOut: {
+            /** Start Date */
+            start_date: string;
+            /** End Date */
+            end_date: string;
+            /** Years */
+            years: number;
+            /** Cagr */
+            cagr: number;
+            /** Expected Annual Return */
+            expected_annual_return: number;
+            /** Annual Volatility */
+            annual_volatility: number;
+            /** Return Std Error */
+            return_std_error: number;
+            /** Max Drawdown */
+            max_drawdown: number;
+            /** Coverage At Start */
+            coverage_at_start: number;
+            /** Late Instruments */
+            late_instruments: string[];
+            /** Missing Instruments */
+            missing_instruments: string[];
+        };
         /** CompositionOut */
         CompositionOut: {
             /** Dimensions */
@@ -326,6 +356,8 @@ export interface components {
             invested?: number | null;
             /** Position Value */
             position_value?: number | null;
+            /** Index */
+            index?: number | null;
         };
         /** ImportResultOut */
         ImportResultOut: {
@@ -487,6 +519,7 @@ export interface components {
             series: components["schemas"]["InstrumentHistoryOut"][];
             /** Portfolio */
             portfolio: components["schemas"]["PortfolioValuePointOut"][];
+            calibration?: components["schemas"]["CalibrationOut"] | null;
             /** Warnings */
             warnings: string[];
         };
@@ -517,6 +550,8 @@ export interface components {
             value: number;
             /** Invested */
             invested: number;
+            /** Index */
+            index?: number | null;
         };
         /** PositionOut */
         PositionOut: {

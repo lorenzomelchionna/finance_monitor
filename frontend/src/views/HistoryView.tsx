@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { usePortfolioHistory, useTransactions } from "../api/hooks";
 import { HistoryChart } from "../components/HistoryChart";
 import { ImportTransactions } from "../components/ImportTransactions";
+import { RiskPanel } from "../components/RiskPanel";
+import { maxDrawdown } from "../lib/risk";
 import {
   buildMarkers,
   HORIZONS,
@@ -53,6 +55,26 @@ export function HistoryView() {
     () => movingAverage(sliceByHorizon(rawPoints, horizon), smoothing),
     [rawPoints, horizon, smoothing],
   );
+
+  // Flow-neutral counterpart of rawPoints, for the risk figures: on the €
+  // value, each contribution would pass for a gain. Never smoothed — that would shave the
+  // very peaks and troughs being measured.
+  const indexPoints: TsPoint[] = useMemo(() => {
+    if (!data) return [];
+    const source: { date: string; index?: number | null }[] =
+      selection === "portfolio"
+        ? data.portfolio
+        : (data.series.find((s) => s.instrument_id === selection)?.points ?? []);
+    const raw = source
+      .filter((p) => p.index != null)
+      .map((p) => ({ date: p.date, value: p.index as number }));
+    return sliceByHorizon(raw, horizon);
+  }, [data, selection, horizon]);
+
+  const drawdown = useMemo(() => {
+    const dd = maxDrawdown(indexPoints);
+    return dd ? { from: dd.peakDate, to: dd.troughDate } : undefined;
+  }, [indexPoints]);
 
   // Cumulative-invested overlay, for both the portfolio aggregate and a
   // single-instrument drill-down. Sliced to the horizon but never
@@ -173,6 +195,7 @@ export function HistoryView() {
           points={points}
           markers={markers}
           investedPoints={investedPoints}
+          drawdown={drawdown}
           unit={
             selection === "portfolio"
               ? baseCurrency
@@ -185,6 +208,8 @@ export function HistoryView() {
           </p>
         )}
       </section>
+
+      <RiskPanel points={indexPoints} />
 
       <section className="panel">
         <h2>Vista</h2>

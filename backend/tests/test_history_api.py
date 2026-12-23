@@ -143,3 +143,91 @@ def test_portfolio_history_per_instrument_invested(monkeypatch):
         assert [p["position_value"] for p in points] == [None, 105.0, 110.0]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_portfolio_history_index_is_flow_neutral_and_calibrates(monkeypatch):
+    client, engine = _client_with_fresh_db()
+    try:
+        with Session(engine) as s:
+            a = Instrument(ticker="AAA", name="Alpha", currency="EUR")
+            s.add(a)
+            s.commit()
+            s.refresh(a)
+            s.add_all([
+                buy(a, 1, 100.0, on=date(2020, 1, 1)),
+                buy(a, 9, 80.0, on=date(2020, 7, 1)),
+            ])
+            s.commit()
+
+        fake = FakeHistoryProvider({
+            "AAA": [
+                HistoryPoint("2018-01-01", 50.0),
+                HistoryPoint("2020-01-01", 100.0),
+                HistoryPoint("2020-07-01", 80.0),
+                HistoryPoint("2021-01-01", 88.0),
+            ],
+        })
+        monkeypatch.setitem(registry._HISTORY_PROVIDERS, "yfinance", fake)
+
+        body = client.get("/api/portfolio/history").json()
+
+        # Value goes 100 -> 800 thanks to the second buy; index still falls.
+        assert [round(p["index"], 6) for p in body["portfolio"]] == [1.0, 0.8, 0.88]
+        cal = body["calibration"]
+        # Calibration reaches back past the first purchase.
+        assert cal["start_date"] == "2018-01-01"
+        assert cal["late_instruments"] == []
+        assert round(cal["max_drawdown"], 6) == 0.2
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_portfolio_history_no_calibration_on_short_series(monkeypatch):
+    client, engine = _client_with_fresh_db()
+    try:
+        with Session(engine) as s:
+            a = Instrument(ticker="AAA", name="Alpha", currency="EUR")
+            s.add(a)
+            s.commit()
+            s.refresh(a)
+            s.add(buy(a, 1, 100.0, on=date(2020, 1, 1)))
+            s.commit()
+        fake = FakeHistoryProvider({
+            "AAA": [HistoryPoint("2020-01-01", 100.0), HistoryPoint("2020-01-02", 110.0)],
+        })
+        monkeypatch.setitem(registry._HISTORY_PROVIDERS, "yfinance", fake)
+        assert client.get("/api/portfolio/history").json()["calibration"] is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_portfolio_history_discloses_what_it_leaves_out(monkeypatch):
+    client, engine = _client_with_fresh_db()
+    try:
+        with Session(engine) as s:
+            eur = Instrument(ticker="EUR1", name="EurOk", currency="EUR")
+            usd = Instrument(ticker="USD1", name="UsdAsset", currency="USD")
+            sold = Instrument(ticker="SOLD", name="Venduto", currency="EUR")
+            s.add_all([eur, usd, sold])
+            s.commit()
+            for i in (eur, usd, sold):
+                s.refresh(i)
+            closing = buy(sold, 1, 10.0, on=date(2020, 2, 1))
+            closing.sign = "V"
+            s.add_all([
+                buy(eur, 1, 10.0, on=date(2020, 1, 1)),
+                buy(usd, 1, 10.0, on=date(2020, 1, 1)),
+                buy(sold, 1, 10.0, on=date(2020, 1, 1)),
+                closing,
+            ])
+            s.commit()
+        points = [HistoryPoint("2020-01-01", 10.0), HistoryPoint("2020-07-01", 11.0), HistoryPoint("2021-06-01", 12.0)]
+        fake = FakeHistoryProvider({"EUR1": points, "USD1": points, "SOLD": points})
+        monkeypatch.setitem(registry._HISTORY_PROVIDERS, "yfinance", fake)
+
+        body = client.get("/api/portfolio/history").json()
+        assert body["calibration"]["missing_instruments"] == ["UsdAsset"]
+        assert any("Venduto" in w and "chiusa" in w for w in body["warnings"])
+        assert [round(p["index"], 6) for p in body["series"][0]["points"]] == [1.0, 1.1, 1.2]
+    finally:
+        app.dependency_overrides.clear()

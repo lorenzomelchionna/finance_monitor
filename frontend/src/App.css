@@ -500,6 +500,26 @@
   color: var(--text-muted);
 }
 
+/* ---------- simulation calibration ---------- */
+
+.calibration {
+  margin-bottom: var(--s4);
+  padding: var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.calibration > * + * {
+  margin-top: var(--s3);
+}
+
+.calibration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
 /* ---------- states ---------- */
 
 .placeholder {

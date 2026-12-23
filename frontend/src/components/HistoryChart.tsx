@@ -4,6 +4,7 @@ import {
   ComposedChart,
   Legend,
   Line,
+  ReferenceArea,
   ResponsiveContainer,
   Scatter,
   Tooltip,
@@ -12,6 +13,7 @@ import {
 } from "recharts";
 import { axisProps, chart, gridProps, noAnimation } from "../lib/chartTheme";
 import { amount, compact, money, percent, shortDate, signedMoney, signedPercent } from "../lib/format";
+import { monthLabel, pickTicks } from "../lib/timeAxis";
 import type { TsPoint } from "../lib/timeseries";
 
 export interface BuyMarker {
@@ -29,32 +31,9 @@ interface Props {
   investedPoints?: TsPoint[];
   unit?: string;
   color?: string;
-}
-
-/** Month/year tick. The axis previously formatted every point and let
- * Recharts thin them out, which produced duplicate labels ("06/26"
- * twice) whenever two kept ticks fell in the same month. Ticks are now
- * chosen explicitly: one per month boundary, thinned to fit. */
-function monthLabel(iso: string): string {
-  const d = new Date(iso);
-  return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getFullYear()).slice(2)}`;
-}
-
-function pickTicks(points: TsPoint[], max = 8): string[] {
-  if (points.length === 0) return [];
-  // First date of each distinct month present in the series.
-  const firstOfMonth: string[] = [];
-  let seen = "";
-  for (const p of points) {
-    const key = p.date.slice(0, 7);
-    if (key !== seen) {
-      seen = key;
-      firstOfMonth.push(p.date);
-    }
-  }
-  if (firstOfMonth.length <= max) return firstOfMonth;
-  const step = Math.ceil(firstOfMonth.length / max);
-  return firstOfMonth.filter((_, i) => i % step === 0);
+  /** Peak-to-trough span of the worst fall, shaded behind the lines.
+   * Both dates must exist in `points`. */
+  drawdown?: { from: string; to: string };
 }
 
 interface ChartTooltipProps {
@@ -109,7 +88,7 @@ function ChartTooltip({ active, payload, label, unit }: ChartTooltipProps) {
   );
 }
 
-export function HistoryChart({ points, markers = [], investedPoints, unit, color }: Props) {
+export function HistoryChart({ points, markers = [], investedPoints, unit, color, drawdown }: Props) {
   if (points.length === 0) {
     return <p className="placeholder">Nessun dato per l'orizzonte selezionato.</p>;
   }
@@ -149,6 +128,15 @@ export function HistoryChart({ points, markers = [], investedPoints, unit, color
         </defs>
 
         <CartesianGrid {...gridProps} />
+        {drawdown && (
+          <ReferenceArea
+            x1={drawdown.from}
+            x2={drawdown.to}
+            fill={chart.neg}
+            fillOpacity={0.12}
+            stroke="none"
+          />
+        )}
         <XAxis
           dataKey="date"
           ticks={pickTicks(points)}

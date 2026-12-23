@@ -13,6 +13,7 @@ export type MonteCarloRequest = components["schemas"]["MonteCarloRequest"];
 export type MonteCarloResponse = components["schemas"]["MonteCarloResponse"];
 export type PortfolioHistoryOut = components["schemas"]["PortfolioHistoryOut"];
 export type InstrumentHistoryOut = components["schemas"]["InstrumentHistoryOut"];
+export type CalibrationOut = components["schemas"]["CalibrationOut"];
 export type TransactionOut = components["schemas"]["TransactionOut"];
 export type ImportResultOut = components["schemas"]["ImportResultOut"];
 export type CompositionOut = components["schemas"]["CompositionOut"];
