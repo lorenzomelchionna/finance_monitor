@@ -44,5 +44,9 @@ class Instrument(SQLModel, table=True):
     # to track* — excluding something without discarding its history.
     included: bool = Field(default=True)
 
+    # Desired share (0..1) within the group of instruments that have one;
+    # None = left out of the target allocation. The group sums to 1.
+    target_weight: float | None = Field(default=None)
+
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

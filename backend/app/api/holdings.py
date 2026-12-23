@@ -2,7 +2,8 @@
 
 There is no create/delete here by design: the broker import is the
 source of truth for what exists and what is held. The only writes are
-metadata edits — name, ticker, and the include/exclude toggle.
+metadata edits — name, ticker, the include/exclude toggle — and the
+target allocation.
 """
 
 from collections import Counter
@@ -17,6 +18,7 @@ from app.schemas.instrument import (
     InstrumentOut,
     InstrumentPositionOut,
     InstrumentUpdate,
+    TargetAllocationIn,
     TickerResolveOut,
 )
 from app.services import holdings_service
@@ -42,6 +44,16 @@ def update_instrument(
     if instrument is None:
         raise HTTPException(status_code=404, detail="Instrument not found")
     return instrument
+
+
+@router.put("/target-allocation", response_model=list[InstrumentOut])
+def set_target_allocation(
+    payload: TargetAllocationIn, session: Session = Depends(get_session)
+) -> list[Instrument]:
+    try:
+        return holdings_service.set_target_allocation(session, payload.targets)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/instruments/resolve-tickers", response_model=TickerResolveOut)

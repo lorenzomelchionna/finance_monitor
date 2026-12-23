@@ -2,6 +2,7 @@ import { useState } from "react";
 import { usePortfolioSummary, useRefreshPrices, useSetManualPrice } from "../api/hooks";
 import { AllocationBar } from "../components/AllocationBar";
 import { ContributionBars } from "../components/ContributionBars";
+import { TargetPanel } from "../components/TargetPanel";
 import { InfoTip } from "../components/InfoTip";
 import { amount, money, percent, signedMoney, signedPercent, quantity, toneOf } from "../lib/format";
 import { parseLocaleNumber } from "../lib/number";
@@ -171,6 +172,8 @@ export function DashboardView() {
           currency={base}
         />
       </section>
+
+      <TargetPanel positions={summary.positions} currency={base} />
 
       {simpleReturn != null && (
         <section className="panel">

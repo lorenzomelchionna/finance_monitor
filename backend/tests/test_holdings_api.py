@@ -175,3 +175,44 @@ def test_resolve_tickers_fills_in_what_the_export_lacks(monkeypatch):
         assert instruments[etc]["auto_price_enabled"] is False
     finally:
         app.dependency_overrides.clear()
+
+
+def test_target_allocation_is_replaced_as_a_whole():
+    client, engine = _client_with_fresh_db()
+    try:
+        a = _seed(engine)
+        b = _seed(engine, isin="B", ticker="B", name="B")
+        c = _seed(engine, isin="C", ticker="C", name="C")
+
+        def put(targets):
+            return client.put("/api/target-allocation", json={"targets": targets})
+
+        def stored():
+            return {i["id"]: i["target_weight"] for i in client.get("/api/instruments").json()}
+
+        assert stored() == {a: None, b: None, c: None}
+        assert put({a: 0.4, b: 0.3, c: 0.3}).status_code == 200
+        assert stored() == {a: 0.4, b: 0.3, c: 0.3}
+
+        # An instrument left out loses its target.
+        assert put({a: 0.5, b: 0.5}).status_code == 200
+        assert stored() == {a: 0.5, b: 0.5, c: None}
+
+        # Rejected updates leave the stored allocation alone.
+        for bad in ({a: 0.5, b: 0.4}, {a: 1.2, b: -0.2}, {a: 1.0, b: 0.0}, {a: 0.5, 999: 0.5}):
+            assert put(bad).status_code == 400
+        assert stored() == {a: 0.5, b: 0.5, c: None}
+
+        assert put({}).status_code == 200
+        assert stored() == {a: None, b: None, c: None}
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_target_allocation_rejects_excluded_instruments():
+    client, engine = _client_with_fresh_db()
+    try:
+        a = _seed(engine, included=False)
+        assert client.put("/api/target-allocation", json={"targets": {a: 1.0}}).status_code == 400
+    finally:
+        app.dependency_overrides.clear()

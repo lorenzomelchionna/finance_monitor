@@ -41,6 +41,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/target-allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Target Allocation */
+        put: operations["set_target_allocation_api_target_allocation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments/resolve-tickers": {
         parameters: {
             query?: never;
@@ -411,6 +428,8 @@ export interface components {
             auto_price_enabled: boolean;
             /** Included */
             included: boolean;
+            /** Target Weight */
+            target_weight: number | null;
         };
         /**
          * InstrumentPositionOut
@@ -626,6 +645,17 @@ export interface components {
             /** Currency */
             currency?: string | null;
         };
+        /**
+         * TargetAllocationIn
+         * @description The whole target allocation: instrument id -> share (0..1].
+         *     Instruments left out lose their target; an empty map clears it.
+         */
+        TargetAllocationIn: {
+            /** Targets */
+            targets: {
+                [key: string]: number;
+            };
+        };
         /** TickerResolveOut */
         TickerResolveOut: {
             /** Resolved */
@@ -742,6 +772,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstrumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_target_allocation_api_target_allocation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetAllocationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstrumentOut"][];
                 };
             };
             /** @description Validation Error */

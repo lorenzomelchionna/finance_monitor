@@ -51,6 +51,29 @@ def resolve_missing_tickers(session: Session) -> dict:
     return {"resolved": resolved, "unresolved": unresolved}
 
 
+def set_target_allocation(session: Session, targets: dict[int, float]) -> list[Instrument]:
+    """Replace the target allocation as a whole, so it can never be left
+    half-updated or summing to something other than 100%."""
+    instruments = list_instruments(session)
+    trackable = {i.id for i in instruments if i.included}
+
+    if unknown := set(targets) - trackable:
+        raise ValueError(f"Unknown or excluded instruments: {sorted(unknown)}")
+    if any(not 0 < w <= 1 for w in targets.values()):
+        raise ValueError("Each target must be greater than 0% and at most 100%")
+    if targets and abs(sum(targets.values()) - 1) > 1e-4:
+        raise ValueError("Targets must add up to 100%")
+
+    for instrument in instruments:
+        target = targets.get(instrument.id)
+        if instrument.target_weight != target:
+            instrument.target_weight = target
+            instrument.updated_at = datetime.now(timezone.utc)
+            session.add(instrument)
+    session.commit()
+    return list_instruments(session)
+
+
 def update_instrument(
     session: Session, instrument_id: int, payload: InstrumentUpdate
 ) -> Instrument | None:

@@ -23,6 +23,14 @@ class InstrumentOut(BaseModel):
     asset_class: AssetClass
     auto_price_enabled: bool
     included: bool
+    target_weight: float | None
+
+
+class TargetAllocationIn(BaseModel):
+    """The whole target allocation: instrument id -> share (0..1].
+    Instruments left out lose their target; an empty map clears it."""
+
+    targets: dict[int, float]
 
 
 class InstrumentPositionOut(BaseModel):

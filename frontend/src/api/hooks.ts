@@ -79,6 +79,19 @@ export function useUpdateInstrument() {
   });
 }
 
+/** Replace the whole target allocation (instrument id -> share 0..1). */
+export function useSetTargetAllocation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (targets: Record<string, number>) => {
+      const { data, error } = await api.PUT("/api/target-allocation", { body: { targets } });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (instruments) => queryClient.setQueryData(INSTRUMENTS_KEY, instruments),
+  });
+}
+
 /** Look up exchange tickers for instruments the import created without
  * one — the broker export carries ISINs but no symbols. */
 export function useResolveTickers() {
@@ -170,6 +183,8 @@ export function useImportTransactions() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TRANSACTIONS_KEY });
+      // An import can introduce instruments the app hadn't seen.
+      queryClient.invalidateQueries({ queryKey: INSTRUMENTS_KEY });
       queryClient.invalidateQueries({ queryKey: PORTFOLIO_SUMMARY_KEY });
     },
   });
