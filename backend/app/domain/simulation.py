@@ -63,6 +63,9 @@ class SimulationParams:
     # Degrees of freedom for the t. Lower = fatter tails; must exceed 2
     # for the variance (and so the volatility calibration) to exist.
     degrees_of_freedom: float = DEFAULT_DF
+    # Constant, not simulated. Returns, contributions and the percentile
+    # bands stay nominal; this only sets what they are worth today.
+    annual_inflation: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,16 @@ class SimulationResult:
     # tails move most, so it's worth surfacing rather than inferring.
     prob_below_contributed: float
     total_contributed: float
+    # Price level at each month relative to today (1.0 at month 0).
+    # Divide any nominal figure at month t by it to get today's euros —
+    # exact for percentiles too, since every path shares the deflator.
+    price_index: list[float]
+    # What the payments are worth in today's euros. Each is deflated from
+    # its own date: a fixed 300/month buys less every year, so this is
+    # neither the nominal total nor that total deflated from the end.
+    total_contributed_real: float
+    # Share of paths that end with less purchasing power than was paid in.
+    prob_below_contributed_real: float
     # Worst peak-to-trough fall of the market index along each path,
     # summarised across paths. Terminal wealth barely notices fat tails
     # over a long horizon (240 monthly shocks average out towards a
@@ -155,7 +168,17 @@ def run_montecarlo(params: SimulationParams) -> SimulationResult:
     final_values = paths[:, -1]
     total_contributed = params.seed_capital + params.monthly_contribution * n_months
 
+    price_index = (1.0 + params.annual_inflation) ** (np.arange(n_months + 1) / 12.0)
+    total_contributed_real = params.seed_capital + float(
+        np.sum(params.monthly_contribution / price_index[1:])
+    )
+
     return SimulationResult(
+        price_index=price_index.tolist(),
+        total_contributed_real=total_contributed_real,
+        prob_below_contributed_real=float(
+            np.mean(final_values / price_index[-1] < total_contributed_real)
+        ),
         prob_below_contributed=float(np.mean(final_values < total_contributed)),
         total_contributed=float(total_contributed),
         median_max_drawdown=float(np.median(max_dd)),

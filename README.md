@@ -11,7 +11,7 @@ Cruscotto personale per monitorare e analizzare un portafoglio di investimenti (
 - **Dashboard** — valore totale, capitale investito, P/L, **rendimento semplice** e **rendimento annualizzato (XIRR)** money-weighted; esposizione per valuta; costo di carico e XIRR per singola posizione; **contributo di ogni posizione al rendimento** totale. Ogni campo ha un tooltip esplicativo.
 - **Storico** — serie storiche di mercato (yfinance, orizzonte fino al massimo disponibile) per l'intero portafoglio e per singolo ETF; selettore orizzonte (1M…MAX), smoothing a media mobile, **marker sui punti di acquisto** e overlay **capitale investito vs valore**. Pannello **rischio e rendimento** sul periodo visibile, al netto dei versamenti: rendimento time-weighted, volatilità, Sharpe e drawdown massimo (evidenziato nel grafico).
 - **Transazioni** — import dell'export Fineco "Movimenti Dossier Titoli" (`.xlsx`); ledger filtrabile con controvalori e **commissioni totali**. Le transazioni alimentano il costo di carico reale, l'XIRR e la ricostruzione del valore storico effettivo.
-- **Simulazione** — Monte Carlo di un PAC (capitale iniziale + contributo mensile, μ/σ configurabili) con fan chart a bande percentili. μ/σ si possono **calibrare sullo storico** del mix attuale, con l'incertezza della stima.
+- **Simulazione** — Monte Carlo di un PAC (capitale iniziale + contributo mensile, μ/σ configurabili) con fan chart a bande percentili. μ/σ si possono **calibrare sullo storico** del mix attuale, con l'incertezza della stima. Risultati in **euro di oggi** (al netto di un'inflazione costante, configurabile) o nominali.
 
 ## Stack
 

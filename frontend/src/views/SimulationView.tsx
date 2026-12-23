@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { usePortfolioHistory, usePortfolioSummary, useRunMontecarlo } from "../api/hooks";
 import { CalibrationNote } from "../components/CalibrationNote";
 import { FanChart } from "../components/FanChart";
@@ -17,6 +17,9 @@ export function SimulationView() {
   const [years, setYears] = useState("20");
   const [expectedReturn, setExpectedReturn] = useState("7");
   const [volatility, setVolatility] = useState("15");
+  const [inflation, setInflation] = useState("2");
+  // Real by default: over 20 years nominal figures flatter the plan.
+  const [showReal, setShowReal] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [fatTails, setFatTails] = useState(true);
 
@@ -39,6 +42,7 @@ export function SimulationView() {
       years: parseLocaleNumber(years),
       expected_annual_return: parseLocaleNumber(expectedReturn) / 100,
       annual_volatility: parseLocaleNumber(volatility) / 100,
+      annual_inflation: parseLocaleNumber(inflation) / 100,
     };
     if (Object.values(parsed).some((v) => Number.isNaN(v))) {
       setFormError("Tutti i campi devono essere numeri validi.");
@@ -58,6 +62,28 @@ export function SimulationView() {
   }
 
   const result = runMontecarlo.data;
+  // Everything shown below comes from here, so the real/nominal switch is
+  // instant and no figure can be left in the other unit.
+  const view = useMemo(() => {
+    if (!result) return null;
+    const deflate = (v: number, month: number) => (showReal ? v / result.price_index[month] : v);
+    const last = result.price_index.length - 1;
+    return {
+      p5: result.p5.map(deflate),
+      p25: result.p25.map(deflate),
+      p50: result.p50.map(deflate),
+      p75: result.p75.map(deflate),
+      p95: result.p95.map(deflate),
+      finalMedian: deflate(result.final_median, last),
+      finalP5: deflate(result.final_p5, last),
+      finalP95: deflate(result.final_p95, last),
+      finalMean: deflate(result.final_mean, last),
+      contributed: showReal ? result.total_contributed_real : result.total_contributed,
+      probBelow: showReal ? result.prob_below_contributed_real : result.prob_below_contributed,
+      years: last / 12,
+      priceLevel: result.price_index[last],
+    };
+  }, [result, showReal]);
   const totalContributed =
     (parseLocaleNumber(seedCapital) || 0) +
     (parseLocaleNumber(monthlyContribution) || 0) * (parseLocaleNumber(years) || 0) * 12;
@@ -105,7 +131,7 @@ export function SimulationView() {
                 onChange={(e) => setYears(e.target.value)} />
             </label>
             <label className="field">
-              <span className="field-label">Rendimento atteso (% annuo)</span>
+              <span className="field-label">Rendimento atteso (% annuo, nominale)</span>
               <input className="input" type="text" inputMode="decimal" value={expectedReturn}
                 onChange={(e) => setExpectedReturn(e.target.value)} />
             </label>
@@ -113,6 +139,11 @@ export function SimulationView() {
               <span className="field-label">Volatilità (% annua)</span>
               <input className="input" type="text" inputMode="decimal" value={volatility}
                 onChange={(e) => setVolatility(e.target.value)} />
+            </label>
+            <label className="field">
+              <span className="field-label">Inflazione (% annua)</span>
+              <input className="input" type="text" inputMode="decimal" value={inflation}
+                onChange={(e) => setInflation(e.target.value)} />
             </label>
             <div className="field">
               <span className="field-label" aria-hidden="true" />
@@ -155,36 +186,46 @@ export function SimulationView() {
         </section>
       )}
 
-      {result && (
+      {result && view && (
         <>
           <section className="panel">
             <div className="panel-header">
               <div className="panel-title">
-                <h2>Distribuzione a {years} anni</h2>
+                <h2>Distribuzione a {view.years} anni</h2>
               </div>
-              <span className="placeholder">su {money(totalContributed)} versati</span>
+              <div className="segmented">
+                <button type="button" className={showReal ? "active" : ""} onClick={() => setShowReal(true)}>
+                  Euro di oggi
+                </button>
+                <button type="button" className={!showReal ? "active" : ""} onClick={() => setShowReal(false)}>
+                  Nominali
+                </button>
+              </div>
             </div>
             <div className="metric-grid">
               <div className="metric">
                 <span className="metric-label">Mediana (p50)</span>
-                <span className="metric-value">{money(result.final_median, "EUR", 0)}</span>
+                <span className="metric-value">{money(view.finalMedian, "EUR", 0)}</span>
               </div>
               <div className="metric">
                 <span className="metric-label">Scenario sfavorevole (p5)</span>
-                <span className="metric-value">{money(result.final_p5, "EUR", 0)}</span>
+                <span className="metric-value">{money(view.finalP5, "EUR", 0)}</span>
               </div>
               <div className="metric">
                 <span className="metric-label">Scenario favorevole (p95)</span>
-                <span className="metric-value">{money(result.final_p95, "EUR", 0)}</span>
+                <span className="metric-value">{money(view.finalP95, "EUR", 0)}</span>
               </div>
               <div className="metric">
                 <span className="metric-label">Media</span>
-                <span className="metric-value">{money(result.final_mean, "EUR", 0)}</span>
+                <span className="metric-value">{money(view.finalMean, "EUR", 0)}</span>
               </div>
             </div>
             <p className="placeholder" style={{ marginTop: "var(--s4)" }}>
-              Nel 90% delle traiettorie il valore finale cade fra {money(result.final_p5, "EUR", 0)} e{" "}
-              {money(result.final_p95, "EUR", 0)}.
+              Nel 90% delle traiettorie il valore finale cade fra {money(view.finalP5, "EUR", 0)} e{" "}
+              {money(view.finalP95, "EUR", 0)}, contro {money(view.contributed, "EUR", 0)} versati.{" "}
+              {showReal
+                ? `Cifre in potere d'acquisto di oggi: fra ${view.years} anni quello che ora costa 100 € costerà ${money(100 * view.priceLevel, "EUR", 0)}. Anche i versamenti sono riportati a oggi: l'importo mensile resta fisso, quindi col tempo vale meno.`
+                : "Cifre nominali: gli euro che vedrai sul conto, senza contare quanto saranno aumentati i prezzi."}
             </p>
           </section>
 
@@ -207,9 +248,9 @@ export function SimulationView() {
               </div>
               <div className="metric">
                 <span className="metric-label">
-                  Rischio di restare sotto <InfoTip text="Quota di traiettorie che finiscono sotto il totale versato: avresti fatto meglio a tenere i soldi fermi (in termini nominali)." />
+                  Rischio di restare sotto <InfoTip text="Quota di traiettorie che finiscono sotto il totale versato. In euro di oggi vuol dire aver perso potere d'acquisto; in valori nominali, che avresti fatto meglio a tenere i soldi fermi." />
                 </span>
-                <span className="metric-value">{percent(result.prob_below_contributed)}</span>
+                <span className="metric-value">{percent(view.probBelow)}</span>
               </div>
             </div>
             <p className="placeholder" style={{ marginTop: "var(--s4)" }}>
@@ -224,14 +265,15 @@ export function SimulationView() {
               <div className="panel-title">
                 <h2>Proiezione nel tempo</h2>
               </div>
+              <span className="placeholder">{showReal ? "in euro di oggi" : "valori nominali"}</span>
             </div>
             <FanChart
               months={result.months}
-              p5={result.p5}
-              p25={result.p25}
-              p50={result.p50}
-              p75={result.p75}
-              p95={result.p95}
+              p5={view.p5}
+              p25={view.p25}
+              p50={view.p50}
+              p75={view.p75}
+              p95={view.p95}
             />
           </section>
         </>

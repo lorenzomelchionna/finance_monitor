@@ -15,6 +15,7 @@ class MonteCarloRequest(BaseModel):
     # effectively impossible, which flatters the downside.
     distribution: Literal["normal", "student_t"] = "student_t"
     degrees_of_freedom: float = Field(default=5.0, gt=2, le=50)
+    annual_inflation: float = Field(default=0.0, ge=-0.1, le=1.0)
 
 
 class MonteCarloResponse(BaseModel):
@@ -30,5 +31,8 @@ class MonteCarloResponse(BaseModel):
     final_p95: float
     prob_below_contributed: float
     total_contributed: float
+    price_index: list[float]
+    total_contributed_real: float
+    prob_below_contributed_real: float
     median_max_drawdown: float
     worst_max_drawdown: float

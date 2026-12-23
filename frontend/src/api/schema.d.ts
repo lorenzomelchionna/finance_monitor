@@ -479,6 +479,11 @@ export interface components {
              * @default 5
              */
             degrees_of_freedom: number;
+            /**
+             * Annual Inflation
+             * @default 0
+             */
+            annual_inflation: number;
         };
         /** MonteCarloResponse */
         MonteCarloResponse: {
@@ -506,6 +511,12 @@ export interface components {
             prob_below_contributed: number;
             /** Total Contributed */
             total_contributed: number;
+            /** Price Index */
+            price_index: number[];
+            /** Total Contributed Real */
+            total_contributed_real: number;
+            /** Prob Below Contributed Real */
+            prob_below_contributed_real: number;
             /** Median Max Drawdown */
             median_max_drawdown: number;
             /** Worst Max Drawdown */

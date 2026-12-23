@@ -177,3 +177,35 @@ def test_probability_of_ending_below_contributions():
 def test_student_t_requires_finite_variance():
     with pytest.raises(ValueError, match="degrees_of_freedom"):
         run_montecarlo(_params(distribution="student_t", degrees_of_freedom=2.0))
+
+
+def test_inflation_leaves_nominal_figures_untouched():
+    a, b = run_montecarlo(_params()), run_montecarlo(_params(annual_inflation=0.03))
+    assert (a.p5, a.p50, a.p95) == (b.p5, b.p50, b.p95)
+    assert a.prob_below_contributed == b.prob_below_contributed
+    # Without inflation, real and nominal are the same thing.
+    assert set(a.price_index) == {1.0}
+    assert a.total_contributed_real == pytest.approx(a.total_contributed)
+    assert a.prob_below_contributed_real == a.prob_below_contributed
+
+
+def test_price_index_and_real_contributions():
+    r = run_montecarlo(_params(annual_inflation=0.02, years=2))
+    assert r.price_index[0] == 1.0
+    assert r.price_index[12] == pytest.approx(1.02)
+    assert r.price_index[24] == pytest.approx(1.02**2)
+    expected = 10_000.0 + sum(300.0 / 1.02 ** (m / 12) for m in range(1, 25))
+    assert r.total_contributed_real == pytest.approx(expected)
+
+
+def test_return_equal_to_inflation_only_preserves_purchasing_power():
+    r = run_montecarlo(
+        _params(expected_annual_return=0.03, annual_inflation=0.03, annual_volatility=0.0, distribution="normal")
+    )
+    assert r.final_median / r.price_index[-1] == pytest.approx(r.total_contributed_real)
+    assert r.final_median > r.total_contributed  # the nominal illusion
+
+
+def test_inflation_raises_the_risk_of_ending_below():
+    r = run_montecarlo(_params(annual_inflation=0.04))
+    assert r.prob_below_contributed_real > r.prob_below_contributed

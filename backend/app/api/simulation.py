@@ -21,6 +21,7 @@ def montecarlo(payload: MonteCarloRequest) -> MonteCarloResponse:
             random_seed=payload.random_seed,
             distribution=payload.distribution,
             degrees_of_freedom=payload.degrees_of_freedom,
+            annual_inflation=payload.annual_inflation,
         )
     )
     return MonteCarloResponse(**asdict(result))
