@@ -2,7 +2,8 @@
  *
  * One idea runs through the app: what you paid in versus what the market
  * did with it. --paid is always your money, --pos/--neg always the
- * market's part. The --series-* colours identify instruments and nothing
+ * market's part. The interface itself is black, white and neutral grey, so
+ * colour only ever means something. The --series-* colours identify instruments and nothing
  * else; the order is validated for colour-vision deficiencies on both
  * surfaces, so don't reshuffle it.
  */
@@ -10,23 +11,23 @@
 :root {
   color-scheme: light dark;
 
-  --bg: light-dark(#eef2f4, #111a22);
-  --surface: light-dark(#ffffff, #1a242d);
-  --surface-2: light-dark(#f1f5f7, #23303b);
-  --surface-hover: light-dark(#e6ecf0, #2b3a47);
-  --border: light-dark(#dbe3e8, #2c3a46);
-  --border-strong: light-dark(#8797a3, #687c8c);
+  --bg: light-dark(#f4f4f4, #000000);
+  --surface: light-dark(#ffffff, #141414);
+  --surface-2: light-dark(#f2f2f2, #222222);
+  --surface-hover: light-dark(#e8e8e8, #2c2c2c);
+  --border: light-dark(#e2e2e2, #2a2a2a);
+  --border-strong: light-dark(#8f8f8f, #757575);
 
-  --text: light-dark(#14212b, #e9f0f4);
-  --text-muted: light-dark(#51626f, #a6b6c2);
-  --text-faint: light-dark(#8797a3, #687c8c);
+  --text: light-dark(#0a0a0a, #f5f5f5);
+  --text-muted: light-dark(#5a5a5a, #adadad);
+  --text-faint: light-dark(#8f8f8f, #757575);
 
-  --accent: light-dark(#1d5fc4, #86b6ff);
-  --accent-hover: light-dark(#174fa6, #a3c8ff);
-  --accent-bg: light-dark(#e2ecfb, #23374f);
-  --on-accent: light-dark(#ffffff, #0d1a29);
+  --accent: light-dark(#0a0a0a, #ffffff);
+  --accent-hover: light-dark(#333333, #d9d9d9);
+  --accent-bg: light-dark(#ebebeb, #2a2a2a);
+  --on-accent: light-dark(#ffffff, #0a0a0a);
 
-  --paid: light-dark(#7a8d9a, #6d8495);
+  --paid: light-dark(#8a8a8a, #7c7c7c);
   --pos: light-dark(#0a7443, #5fd39a);
   --neg: light-dark(#c12f38, #ff9191);
   --warn: light-dark(#8a5a00, #f3c04d);

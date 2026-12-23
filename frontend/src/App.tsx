@@ -69,7 +69,7 @@ function App() {
       <div className="app">
         <aside className="sidebar">
           <div className="brand">
-            <img src="/finance_monitor-icon.svg?v=3" alt="" width={36} height={36} />
+            <img src="/finance_monitor-icon.svg?v=4" alt="" width={36} height={36} />
             <div>
               <strong>Finance Monitor</strong>
               {summary && (

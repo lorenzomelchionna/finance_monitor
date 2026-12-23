@@ -3,10 +3,10 @@
   <defs>
     <linearGradient id="g" x1="6" y1="24" x2="58" y2="58" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#3ddc97"/>
-      <stop offset="1" stop-color="#22c4e0"/>
+      <stop offset="1" stop-color="#3ddc97"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#111a22"/>
+  <rect width="64" height="64" rx="14" fill="#0a0a0a"/>
   <!-- rising trend line with arrow head, above the wallet -->
   <path d="M10 22l11-9 8 6 15-12" stroke="#3ddc97" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M36.5 6.5H45v8.5" stroke="#3ddc97" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
