@@ -44,6 +44,12 @@ export function signedPercent(fraction: number, digits = 1): string {
   })}%`;
 }
 
+/** A 0..1 fraction as signed percentage points: "+11,04 pt". Two
+ * decimals so a small contribution doesn't collapse to "−0,0". */
+export function signedPoints(fraction: number, digits = 2): string {
+  return signedPercent(fraction, digits).replace("%", " pt");
+}
+
 /** A 0..1 fraction as a plain percentage: "38,2%". */
 export function percent(fraction: number, digits = 1): string {
   return `${(fraction * 100).toLocaleString(LOCALE, {

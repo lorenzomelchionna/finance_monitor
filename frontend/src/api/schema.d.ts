@@ -577,6 +577,8 @@ export interface components {
             avg_cost_source: string;
             /** Xirr */
             xirr: number | null;
+            /** Contribution */
+            contribution: number | null;
         };
         /** PriceOut */
         PriceOut: {

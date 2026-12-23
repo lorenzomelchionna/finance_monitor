@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { usePortfolioSummary, useRefreshPrices, useSetManualPrice } from "../api/hooks";
 import { AllocationBar } from "../components/AllocationBar";
+import { ContributionBars } from "../components/ContributionBars";
 import { InfoTip } from "../components/InfoTip";
 import { amount, money, percent, signedMoney, signedPercent, quantity, toneOf } from "../lib/format";
 import { parseLocaleNumber } from "../lib/number";
@@ -25,6 +26,8 @@ const TIP = {
   pnlPos: "Profitto/perdita latente della posizione = Valore − Costo.",
   retPos: "Rendimento semplice della posizione = P/L sul suo costo. Non annualizzato.",
   xirrPos: "Rendimento annualizzato (XIRR) della posizione, dai suoi acquisti e dal valore attuale.",
+  contribution:
+    "Quanti punti del rendimento totale vengono da ogni posizione: quota del capitale versato × rendimento della posizione. La somma dà il Rendimento qui sopra. Un ETF piccolo può rendere molto e contribuire poco.",
   weight: "Peso della posizione sul valore totale del portafoglio.",
 };
 
@@ -168,6 +171,20 @@ export function DashboardView() {
           currency={base}
         />
       </section>
+
+      {simpleReturn != null && (
+        <section className="panel">
+          <div className="panel-header">
+            <div className="panel-title">
+              <h2>
+                Contributo al rendimento <InfoTip text={TIP.contribution} />
+              </h2>
+            </div>
+            <span className="placeholder">totale {signedPercent(simpleReturn)}</span>
+          </div>
+          <ContributionBars positions={priced} totalCost={invested} currency={base} />
+        </section>
+      )}
 
       <section className="panel">
         <div className="panel-header">

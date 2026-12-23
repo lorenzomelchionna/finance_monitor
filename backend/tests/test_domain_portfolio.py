@@ -104,3 +104,28 @@ def test_currency_exposure_split_across_multiple_currencies():
 
     assert summary.total_value_base == 2000.0
     assert summary.currency_exposure == {"EUR": 0.5, "USD": 0.5}
+
+
+def test_contributions_add_up_to_the_simple_return():
+    def pos(iid: int, qty: float, cost: float, price: float | None) -> HoldingPosition:
+        return HoldingPosition(
+            instrument_id=iid,
+            instrument_name=str(iid),
+            quantity=qty,
+            avg_cost_price=cost,
+            cost_currency="EUR",
+            current_price=price,
+            price_currency="EUR",
+            price_status="ok",
+        )
+
+    # Big +10%, small +50%, a loser, and one without a price.
+    summary = value_portfolio(
+        [pos(1, 8, 100, 110), pos(2, 1, 100, 150), pos(3, 1, 100, 80), pos(4, 1, 100, None)],
+        fx_rates={},
+        base_currency="EUR",
+    )
+    got = [p.contribution for p in summary.positions]
+    assert got[:3] == pytest.approx([0.08, 0.05, -0.02])
+    assert got[3] is None
+    assert sum(got[:3]) == pytest.approx(summary.total_pnl_base / summary.total_cost_base)

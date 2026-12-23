@@ -13,7 +13,7 @@ return and FX return rather than decomposing them. See the plan's
 Roadmap for full FX attribution.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,11 @@ class PositionValuation:
     exclusion_reason: str | None  # None | "missing_price" | "missing_fx"
     avg_cost_source: str = "manual"
     xirr: float | None = None
+    # Share of the portfolio's simple return owed to this position:
+    # (cost weight) x (own return) = pnl / total cost. Weighted by cost,
+    # not market value, so the contributions add up exactly to
+    # total_pnl_base / total_cost_base.
+    contribution: float | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +145,12 @@ def value_portfolio(
     currency_exposure = (
         {ccy: v / total_value for ccy, v in exposure_value.items()} if total_value > 0 else {}
     )
+
+    if total_cost > 0:
+        valuations = [
+            replace(v, contribution=v.pnl_base / total_cost) if v.pnl_base is not None else v
+            for v in valuations
+        ]
 
     return PortfolioSummary(
         base_currency=base_currency,

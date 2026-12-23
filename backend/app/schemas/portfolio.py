@@ -13,6 +13,7 @@ class PositionOut(BaseModel):
     exclusion_reason: str | None
     avg_cost_source: str
     xirr: float | None
+    contribution: float | None  # fraction; sums to the portfolio's simple return
 
 
 class PortfolioSummaryOut(BaseModel):

@@ -500,6 +500,72 @@
   color: var(--text-muted);
 }
 
+/* ---------- contribution bars ---------- */
+
+.contrib-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 140px) 1fr 72px;
+  align-items: center;
+  column-gap: var(--s4);
+  font-size: 13px;
+}
+
+.contrib-row + .contrib-row {
+  margin-top: var(--s4);
+}
+
+.contrib-track {
+  position: relative;
+  height: 12px;
+}
+
+.contrib-bar,
+.contrib-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.contrib-bar {
+  border-radius: 3px;
+}
+
+.contrib-zero {
+  top: -4px;
+  bottom: -4px;
+  width: 1px;
+  background: var(--text-faint);
+}
+
+.contrib-value {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.contrib-detail {
+  grid-column: 2 / -1;
+  margin-top: var(--s1);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .contrib-row {
+    grid-template-columns: 1fr auto;
+    row-gap: var(--s2);
+  }
+
+  .contrib-track {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .contrib-detail {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+}
+
 /* ---------- simulation calibration ---------- */
 
 .calibration {
