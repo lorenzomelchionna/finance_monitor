@@ -6,7 +6,7 @@
       <stop offset="1" stop-color="#22c4e0"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#0f1116"/>
+  <rect width="64" height="64" rx="14" fill="#111a22"/>
   <!-- rising trend line with arrow head, above the wallet -->
   <path d="M10 22l11-9 8 6 15-12" stroke="#3ddc97" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M36.5 6.5H45v8.5" stroke="#3ddc97" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -14,5 +14,5 @@
   <rect x="7" y="27" width="47" height="30" rx="7" stroke="url(#g)" stroke-width="4.5"/>
   <!-- clasp flap on the right, with coin -->
   <path d="M54 36H44a6 6 0 0 0 0 12h10" stroke="url(#g)" stroke-width="4.5" stroke-linejoin="round"/>
-  <circle cx="44.5" cy="42" r="2.8" fill="#a06bff"/>
+  <circle cx="44.5" cy="42" r="2.8" fill="#f2a600"/>
 </svg>

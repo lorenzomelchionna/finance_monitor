@@ -1,4 +1,5 @@
 import type { CalibrationOut } from "../api/hooks";
+import { Notice } from "./ui";
 import { percent, shortDate, signedPercent } from "../lib/format";
 
 interface Props {
@@ -16,28 +17,19 @@ export function CalibrationNote({ calibration: c, onApply }: Props) {
   return (
     <div className="calibration">
       <p>
-        Dal {shortDate(c.start_date)} il tuo mix attuale avrebbe reso il{" "}
-        <strong>{signedPercent(c.cagr)}</strong> annuo composto, con volatilità{" "}
-        <strong>{percent(c.annual_volatility)}</strong> e un calo massimo del{" "}
-        <strong>{percent(c.max_drawdown)}</strong>.
-      </p>
-      <p className="placeholder">
-        La volatilità è una stima solida. Il rendimento no: con {c.years.toFixed(1).replace(".", ",")}{" "}
-        anni di dati il valore vero può stare fra {signedPercent(low, 0)} e {signedPercent(high, 0)}.
-        Il campo riceve {percent(c.expected_annual_return)}, cioè la media annua: è più alta del
-        rendimento composto perché l'effetto della volatilità lo applica già la simulazione.
-        {c.late_instruments.length > 0 &&
-          ` ${c.late_instruments.join(", ")}: quotazione più recente, entra nel calcolo solo da quando ha prezzi.`}
+        Dal {shortDate(c.start_date)} il tuo mix di oggi avrebbe reso il{" "}
+        <strong>{signedPercent(c.cagr)}</strong> annuo, con volatilità{" "}
+        <strong>{percent(c.annual_volatility)}</strong>.
       </p>
       {c.missing_instruments.length > 0 && (
-        <p className="error-banner">
-          Attenzione: il calcolo non comprende {c.missing_instruments.join(", ")} (senza storico
-          prezzi o in valuta diversa). Le cifre descrivono solo il resto del portafoglio.
-        </p>
+        <Notice>
+          Il calcolo non comprende {c.missing_instruments.join(", ")} (senza storico prezzi o in valuta
+          diversa): descrive solo il resto del portafoglio.
+        </Notice>
       )}
-      <div className="calibration-actions">
+      <div className="row">
         <button type="button" className="btn" onClick={() => onApply({ volatility: c.annual_volatility })}>
-          Usa la volatilità storica
+          Usa la volatilità
         </button>
         <button
           type="button"
@@ -46,9 +38,22 @@ export function CalibrationNote({ calibration: c, onApply }: Props) {
             onApply({ volatility: c.annual_volatility, expectedReturn: c.expected_annual_return })
           }
         >
-          Usa volatilità e rendimento
+          Usa anche il rendimento
         </button>
       </div>
+      <details className="more">
+        <summary>Quanto sono affidabili questi numeri</summary>
+        <p>
+          La volatilità è una stima solida. Il rendimento no: con{" "}
+          {c.years.toFixed(1).replace(".", ",")} anni di dati il valore vero può stare fra{" "}
+          {signedPercent(low, 0)} e {signedPercent(high, 0)}. Nel campo va{" "}
+          {percent(c.expected_annual_return)}, la media annua: è più alta del rendimento composto perché
+          l'effetto della volatilità lo applica già la simulazione. Il calo massimo sarebbe stato del{" "}
+          {percent(c.max_drawdown)}.
+          {c.late_instruments.length > 0 &&
+            ` ${c.late_instruments.join(", ")}: quotazione più recente, entra nel calcolo solo da quando ha prezzi.`}
+        </p>
+      </details>
     </div>
   );
 }

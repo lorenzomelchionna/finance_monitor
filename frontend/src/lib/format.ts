@@ -11,6 +11,9 @@ const LOCALE = "it-IT";
 /** Money with a currency symbol: "6.595,51 €". */
 export function money(value: number, currency = "EUR", digits = 2): string {
   return value.toLocaleString(LOCALE, {
+    // it-IT skips the separator on four digits ("6744,41" next to
+    // "10.200,00"), which makes amounts hard to compare at a glance.
+    useGrouping: "always",
     style: "currency",
     currency,
     minimumFractionDigits: digits,
@@ -22,6 +25,7 @@ export function money(value: number, currency = "EUR", digits = 2): string {
  * states the currency, where repeating it on every row is noise. */
 export function amount(value: number, digits = 2): string {
   return value.toLocaleString(LOCALE, {
+    useGrouping: "always",
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
@@ -61,6 +65,11 @@ export function percent(fraction: number, digits = 1): string {
 /** Quantities: no forced decimals — "27", "187", "12,5". */
 export function quantity(value: number): string {
   return value.toLocaleString(LOCALE, { maximumFractionDigits: 4 });
+}
+
+/** "luglio 2026" */
+export function monthName(iso: string): string {
+  return new Date(iso).toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
 }
 
 export function shortDate(iso: string): string {

@@ -6,9 +6,9 @@ Cruscotto personale per monitorare e analizzare un portafoglio di investimenti (
 
 ## Funzionalità
 
-- **Holdings** — CRUD delle posizioni (ISIN/ticker, quantità, prezzo di carico, valuta); ticker e nome modificabili inline.
+- **Strumenti** — quote e costo medio derivano dai movimenti importati; nome, ticker e inclusione nel portafoglio si modificano in pagina.
 - **Prezzi** — fetch semi-automatico da yfinance con **fallback manuale** per gli strumenti non coperti (tipico per ETF UCITS europei).
-- **Dashboard** — valore totale, capitale investito, P/L, **rendimento semplice** e **rendimento annualizzato (XIRR)** money-weighted; esposizione per valuta; costo di carico e XIRR per singola posizione; **contributo di ogni posizione al rendimento** totale; **allocazione obiettivo** con quanto manca per raggiungerla solo comprando. Ogni campo ha un tooltip esplicativo.
+- **Dashboard** — valore totale, capitale investito, P/L, **rendimento semplice** e **rendimento annualizzato (XIRR)** money-weighted; esposizione per valuta; costo di carico e XIRR per singola posizione; **contributo di ogni posizione al rendimento** totale; **allocazione obiettivo** con quanto manca per raggiungerla solo comprando. Le voci non ovvie hanno una spiegazione che si apre anche al tocco.
 - **Storico** — serie storiche di mercato (yfinance, orizzonte fino al massimo disponibile) per l'intero portafoglio e per singolo ETF; selettore orizzonte (1M…MAX), smoothing a media mobile, **marker sui punti di acquisto** e overlay **capitale investito vs valore**. Pannello **rischio e rendimento** sul periodo visibile, al netto dei versamenti: rendimento time-weighted, volatilità, Sharpe e drawdown massimo (evidenziato nel grafico).
 - **Transazioni** — import dell'export Fineco "Movimenti Dossier Titoli" (`.xlsx`); ledger filtrabile con controvalori e **commissioni totali**. Le transazioni alimentano il costo di carico reale, l'XIRR e la ricostruzione del valore storico effettivo.
 - **Simulazione** — Monte Carlo di un PAC (capitale iniziale + contributo mensile, μ/σ configurabili) con fan chart a bande percentili. μ/σ si possono **calibrare sullo storico** del mix attuale, con l'incertezza della stima. Risultati in **euro di oggi** (al netto di un'inflazione costante, configurabile) o nominali.
@@ -16,7 +16,7 @@ Cruscotto personale per monitorare e analizzare un portafoglio di investimenti (
 ## Stack
 
 - **Backend**: FastAPI + SQLModel (SQLite) + Alembic, Python 3.12 gestito con [`uv`](https://docs.astral.sh/uv/). Calcoli quantitativi con numpy/scipy. Prezzi/FX/storico via [`yfinance`](https://github.com/ranaroussi/yfinance). Import xlsx con openpyxl.
-- **Frontend**: React + TypeScript + Vite, TanStack Query, Recharts, client API tipizzato generato da OpenAPI con `openapi-typescript` + `openapi-fetch`.
+- **Frontend**: interfaccia responsive (barra laterale su desktop, barra in basso su telefono), tema chiaro e scuro; React + TypeScript + Vite, TanStack Query, Recharts, client API tipizzato generato da OpenAPI con `openapi-typescript` + `openapi-fetch`.
 
 ## Architettura
 
@@ -40,7 +40,7 @@ frontend/
   src/
     api/          # client tipizzato (schema.d.ts generato) + hooks TanStack Query
     components/   # UI riutilizzabile (tabelle, grafici, InfoTip, import)
-    views/        # Holdings / Dashboard / Storico / Transazioni / Simulazione
+    views/        # Dashboard / Storico / Composizione / Simulazione / Transazioni / Strumenti
     lib/          # trasformazioni client-side (timeseries, parsing numeri, errori API)
 ```
 
@@ -73,7 +73,7 @@ npm run dev -- --host 127.0.0.1   # http://127.0.0.1:5173
 
 ### Primo utilizzo
 
-1. Aggiungi le posizioni in **Holdings** (per gli ETF UCITS usa il ticker con suffisso di borsa, es. `VWCE.MI`).
+1. **Importa movimenti** con l'export Fineco, poi controlla i ticker in **Strumenti** (per gli ETF UCITS serve il suffisso di borsa, es. `VWCE.MI`).
 2. **Dashboard → Aggiorna prezzi** per il fetch da yfinance; inserisci a mano i prezzi non coperti.
 3. **Transazioni → Importa movimenti Fineco** per abilitare costo di carico reale, XIRR e valore storico effettivo.
 

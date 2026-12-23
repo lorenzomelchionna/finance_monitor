@@ -4,7 +4,7 @@ import { parseLocaleNumber } from "../lib/number";
 import { drawdownSeries, riskStats } from "../lib/risk";
 import type { TsPoint } from "../lib/timeseries";
 import { DrawdownChart } from "./DrawdownChart";
-import { InfoTip } from "./InfoTip";
+import { Metric, NumberField, Panel } from "./ui";
 
 /** Return, volatility, Sharpe and drawdown of the visible window.
  * `points` must be flow-neutral and unsmoothed. */
@@ -20,76 +20,57 @@ export function RiskPanel({ points }: { points: TsPoint[] }) {
   const tooShort = "Serve almeno un anno";
 
   return (
-    <section className="panel">
-      <div className="panel-header">
-        <div className="panel-title"><h2>Rischio e rendimento</h2></div>
-        <label className="control-group">
-          <span className="control-label">Tasso privo di rischio (%)</span>
-          <input
-            className="input"
-            style={{ width: 72 }}
-            type="text"
-            inputMode="decimal"
-            value={riskFree}
-            onChange={(e) => setRiskFree(e.target.value)}
-          />
-        </label>
-      </div>
+    <Panel title="Rischio e rendimento" tip="Tutto calcolato sul periodo scelto nel grafico qui sopra, al netto dei versamenti.">
+      <dl className="metrics">
+        <Metric
+          label="Rendimento"
+          tip="Andamento del mercato sulle quote che avevi, al netto dei versamenti (time-weighted) e senza commissioni. Per questo è diverso dal guadagno sul versato."
+          value={signedPercent(stats.periodReturn)}
+          tone={toneOf(stats.periodReturn)}
+          note={stats.annualReturn != null ? `${signedPercent(stats.annualReturn)} annuo` : "Meno di un anno: nessun tasso annuo"}
+        />
+        <Metric
+          label="Volatilità annua"
+          tip="Quanto oscillano i rendimenti giornalieri, riportato su base annua. Un ETF azionario globale sta di solito fra 12% e 18%."
+          value={stats.volatility != null ? percent(stats.volatility) : "–"}
+        />
+        <Metric
+          label="Sharpe"
+          tip="Rendimento annuo oltre il tasso privo di rischio, diviso per la volatilità: quanto sei stato pagato per il rischio preso. Su uno o due anni dipende molto dalla fortuna."
+          value={stats.sharpe != null && Number.isFinite(stats.sharpe) ? amount(stats.sharpe) : "–"}
+          note={stats.sharpe == null ? tooShort : undefined}
+        />
+        <Metric
+          label="Calo massimo"
+          tip="La peggiore discesa da un massimo (drawdown) nel periodo visibile. È la fascia grigia nel grafico qui sopra."
+          value={dd ? signedPercent(-dd.depth) : percent(0)}
+          tone={dd ? "neg" : ""}
+          note={
+            dd &&
+            `Dal ${shortDate(dd.peakDate)} al ${shortDate(dd.troughDate)}, ${
+              dd.recoveryDate ? `recuperato il ${shortDate(dd.recoveryDate)}` : "non ancora recuperato"
+            }`
+          }
+        />
+      </dl>
 
-      <div className="metric-grid">
-        <div className="metric">
-          <span className="metric-label">
-            Rendimento nel periodo <InfoTip text="Andamento del mercato sulle quote che avevi, al netto dei versamenti (time-weighted) e senza commissioni. Per questo è diverso dal P/L sul capitale investito." />
-          </span>
-          <span className={`metric-value ${toneOf(stats.periodReturn)}`}>
-            {signedPercent(stats.periodReturn)}
-          </span>
-          <span className="placeholder">
-            {stats.annualReturn != null ? `${signedPercent(stats.annualReturn)} annuo` : tooShort}
-          </span>
-        </div>
-        <div className="metric">
-          <span className="metric-label">
-            Volatilità annua <InfoTip text="Quanto oscillano i rendimenti giornalieri, riportato su base annua. Un ETF azionario globale sta di solito fra 12% e 18%." />
-          </span>
-          <span className="metric-value">
-            {stats.volatility != null ? percent(stats.volatility) : "—"}
-          </span>
-        </div>
-        <div className="metric">
-          <span className="metric-label">
-            Sharpe <InfoTip text="Rendimento annuo oltre il tasso privo di rischio, diviso per la volatilità: quanto sei stato pagato per il rischio preso. Su uno o due anni dipende molto dalla fortuna." />
-          </span>
-          <span className="metric-value">
-            {stats.sharpe != null && Number.isFinite(stats.sharpe) ? amount(stats.sharpe) : "—"}
-          </span>
-          {stats.sharpe == null && <span className="placeholder">{tooShort}</span>}
-        </div>
-        <div className="metric">
-          <span className="metric-label">
-            Drawdown massimo <InfoTip text="La peggiore discesa da un massimo nel periodo visibile, al netto dei versamenti. È la fascia rossa nel grafico dello storico." />
-          </span>
-          <span className={`metric-value ${dd ? "neg" : ""}`}>
-            {dd ? signedPercent(-dd.depth) : percent(0)}
-          </span>
-          {dd && (
-            <span className="placeholder">
-              {shortDate(dd.peakDate)} → {shortDate(dd.troughDate)},{" "}
-              {dd.recoveryDate ? `recuperato il ${shortDate(dd.recoveryDate)}` : "non ancora recuperato"}
-            </span>
-          )}
-        </div>
-        <div className="metric">
-          <span className="metric-label">Distanza dal massimo oggi</span>
-          <span className={`metric-value ${stats.currentDrawdown > 0 ? "neg" : ""}`}>
-            {signedPercent(-stats.currentDrawdown)}
-          </span>
-        </div>
-      </div>
+      <h3 className="sub-title">
+        Distanza dal massimo{" "}
+        <span className="muted">
+          {stats.currentDrawdown > 0 ? `oggi ${signedPercent(-stats.currentDrawdown)}` : "oggi al massimo"}
+        </span>
+      </h3>
+      <DrawdownChart points={underwater} />
 
-      <div style={{ marginTop: "var(--s4)" }}>
-        <DrawdownChart points={underwater} />
+      <div className="narrow-field">
+        <NumberField
+          label="Tasso privo di rischio"
+          tip="Quanto rende un investimento senza rischio, come un BOT o un conto deposito. Serve solo per lo Sharpe."
+          suffix="%"
+          value={riskFree}
+          onChange={setRiskFree}
+        />
       </div>
-    </section>
+    </Panel>
   );
 }

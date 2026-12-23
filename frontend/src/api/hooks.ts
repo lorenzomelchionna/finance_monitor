@@ -185,7 +185,10 @@ export function useImportTransactions() {
       queryClient.invalidateQueries({ queryKey: TRANSACTIONS_KEY });
       // An import can introduce instruments the app hadn't seen.
       queryClient.invalidateQueries({ queryKey: INSTRUMENTS_KEY });
+      queryClient.invalidateQueries({ queryKey: POSITIONS_KEY });
       queryClient.invalidateQueries({ queryKey: PORTFOLIO_SUMMARY_KEY });
+      queryClient.invalidateQueries({ queryKey: PORTFOLIO_HISTORY_KEY });
+      queryClient.invalidateQueries({ queryKey: COMPOSITION_KEY });
     },
   });
 }

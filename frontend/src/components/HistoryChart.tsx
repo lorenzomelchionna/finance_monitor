@@ -2,9 +2,9 @@ import {
   Area,
   CartesianGrid,
   ComposedChart,
-  Legend,
   Line,
   ReferenceArea,
+  ReferenceLine,
   ResponsiveContainer,
   Scatter,
   Tooltip,
@@ -12,204 +12,254 @@ import {
   YAxis,
 } from "recharts";
 import { axisProps, chart, gridProps, noAnimation } from "../lib/chartTheme";
-import { amount, compact, money, percent, shortDate, signedMoney, signedPercent } from "../lib/format";
+import { compact, money, percent, quantity, shortDate, signedMoney, signedPercent, toneOf } from "../lib/format";
 import { monthLabel, pickTicks } from "../lib/timeAxis";
-import type { TsPoint } from "../lib/timeseries";
+import { movingAverage, type SnappedMarker, type TsPoint } from "../lib/timeseries";
 
-export interface BuyMarker {
+export type HistoryMetric = "value" | "return";
+
+interface Row {
   date: string;
   value: number;
-  quantity: number;
-  price: number;
+  /** What the line shows: value or gain, averaged when asked to. */
+  line?: number;
+  invested?: number;
+  gain?: number;
+  up?: [number, number];
+  down?: [number, number];
+  buy?: number;
+  marker?: SnappedMarker;
 }
 
 interface Props {
   points: TsPoint[];
-  markers?: BuyMarker[];
-  /** Cumulative-invested step line. `points` must be a € value held (not
-   * a per-unit price) for the gain/gain% comparison to make sense. */
-  investedPoints?: TsPoint[];
-  unit?: string;
+  /** Cumulative-invested step line. */
+  investedPoints: TsPoint[];
+  metric?: HistoryMetric;
+  /** Days of moving average on the drawn line. Figures stay exact. */
+  smoothing?: number;
+  markers?: SnappedMarker[];
+  currency: string;
   color?: string;
-  /** Peak-to-trough span of the worst fall, shaded behind the lines.
-   * Both dates must exist in `points`. */
+  height: number;
+  /** Peak-to-trough span of the worst fall. Dates must exist in `points`. */
   drawdown?: { from: string; to: string };
+  /** Start the axis at zero and fill the paid-in part: the whole picture
+   * rather than the detail of the moves. */
+  whole?: boolean;
 }
 
-interface ChartTooltipProps {
+function ChartTooltip({
+  active,
+  payload,
+  currency,
+}: {
   active?: boolean;
-  label?: string | number;
-  payload?: { payload?: { marker?: BuyMarker; value?: number; invested?: number } }[];
-  unit?: string;
-}
-
-/** Renders only series with a value at the hovered date. Without this
- * the Scatter shows up on every point as "NaN", since its dataKey is
- * undefined off-marker. */
-function ChartTooltip({ active, payload, label, unit }: ChartTooltipProps) {
-  if (!active || !payload?.length) return null;
-  const row = payload[0]?.payload;
-  const fmt = (v: number) => (unit ? money(v, unit) : amount(v));
-
-  const lines: { key: string; color: string; text: string }[] = [];
-  if (row?.value != null && Number.isFinite(row.value)) {
-    lines.push({ key: "value", color: chart.accent, text: `Valore ${fmt(row.value)}` });
-  }
-  if (row?.invested != null && Number.isFinite(row.invested)) {
-    lines.push({ key: "invested", color: chart.muted, text: `Investito ${fmt(row.invested)}` });
-  }
-  if (row?.value != null && row?.invested != null && row.invested > 0) {
-    const gainEur = row.value - row.invested;
-    const gainPct = gainEur / row.invested;
-    lines.push({
-      key: "gain",
-      color: gainEur >= 0 ? chart.pos : chart.neg,
-      text: `P/L ${signedMoney(gainEur, unit ?? "EUR")} (${signedPercent(gainPct)})`,
-    });
-  }
-  if (row?.marker) {
-    lines.push({
-      key: "buy",
-      color: "#ff6b81",
-      text: `Acquisto ${row.marker.quantity} @ ${fmt(row.marker.price)}`,
-    });
-  }
-  if (!lines.length) return null;
-
+  payload?: { payload?: Row }[];
+  currency: string;
+}) {
+  const row = active ? payload?.[0]?.payload : null;
+  if (!row) return null;
+  const gainEur = row.invested != null ? row.value - row.invested : null;
   return (
     <div className="chart-tooltip">
-      <div className="chart-tooltip-date">{shortDate(String(label))}</div>
-      {lines.map((l) => (
-        <div key={l.key} style={{ color: l.color }}>
-          {l.text}
-        </div>
-      ))}
+      <strong>{shortDate(row.date)}</strong>
+      <dl>
+        <dt>Valore</dt>
+        <dd>{money(row.value, currency)}</dd>
+        {row.invested != null && (
+          <>
+            <dt>Versato</dt>
+            <dd>{money(row.invested, currency)}</dd>
+          </>
+        )}
+        {gainEur != null && (
+          <>
+            <dt>Guadagno</dt>
+            <dd className={toneOf(gainEur)}>
+              {signedMoney(gainEur, currency)}
+              {row.gain != null && ` (${signedPercent(row.gain)})`}
+            </dd>
+          </>
+        )}
+        {row.marker && (
+          <>
+            <dt>Acquisto</dt>
+            <dd>
+              {quantity(row.marker.quantity)} a {money(row.marker.price, currency)}
+            </dd>
+          </>
+        )}
+      </dl>
     </div>
   );
 }
 
-export function HistoryChart({ points, markers = [], investedPoints, unit, color, drawdown }: Props) {
+/** Sits above the band and grows towards the middle of the chart, so a
+ * narrow band near an edge doesn't push it out of view. */
+function DrawdownLabel({
+  viewBox,
+  alignEnd,
+}: {
+  viewBox?: { x: number; y: number; width: number };
+  alignEnd: boolean;
+}) {
+  if (!viewBox) return null;
+  return (
+    <text
+      x={alignEnd ? viewBox.x + viewBox.width : viewBox.x}
+      y={viewBox.y - 7}
+      textAnchor={alignEnd ? "end" : "start"}
+      fill={chart.muted}
+      fontSize={12}
+    >
+      Calo massimo
+    </text>
+  );
+}
+
+export function HistoryChart({
+  points,
+  investedPoints,
+  metric = "value",
+  smoothing = 1,
+  markers = [],
+  currency,
+  color = chart.accent,
+  height,
+  drawdown,
+  whole = false,
+}: Props) {
   if (points.length === 0) {
-    return <p className="placeholder">Nessun dato per l'orizzonte selezionato.</p>;
+    return <p className="muted">Nessun dato nel periodo scelto. Prova un orizzonte più lungo.</p>;
   }
 
-  const lineColor = color ?? chart.accent;
+  const showsReturn = metric === "return";
+  const label = showsReturn
+    ? "Grafico del guadagno in percentuale sul versato"
+    : "Grafico del valore e di quanto hai versato";
   const markerByDate = new Map(markers.map((m) => [m.date, m]));
-  const investedByDate = new Map((investedPoints ?? []).map((p) => [p.date, p.value]));
+  const investedByDate = new Map(investedPoints.map((p) => [p.date, p.value]));
 
-  const data = points.map((p) => {
-    const m = markerByDate.get(p.date);
-    const invested = investedByDate.get(p.date);
-    // undefined (not 0/Infinity) before the first contribution, so
-    // Recharts (connectNulls) skips the gap instead of plotting a spike.
-    const gainPct = invested != null && invested > 0 ? (p.value - invested) / invested : undefined;
+  // Absent (not 0) before the first contribution, so no spike is drawn.
+  const investedAt = (date: string) => investedByDate.get(date) || undefined;
+  const plotted = showsReturn
+    ? points.flatMap((p) => {
+        const invested = investedAt(p.date);
+        return invested ? [{ date: p.date, value: (p.value - invested) / invested }] : [];
+      })
+    : points;
+  const lineByDate = new Map(movingAverage(plotted, smoothing).map((p) => [p.date, p.value]));
+
+  const data: Row[] = points.map((p) => {
+    const invested = investedAt(p.date);
+    const line = lineByDate.get(p.date);
+    const marker = markerByDate.get(p.date);
+    const gain = invested != null ? (p.value - invested) / invested : undefined;
     return {
       date: p.date,
       value: p.value,
-      buy: m ? m.value : undefined,
-      marker: m,
       invested,
-      gainPct,
+      gain,
+      line,
+      up: invested != null ? [invested, Math.max(p.value, invested)] : undefined,
+      down: invested != null ? [Math.min(p.value, invested), invested] : undefined,
+      marker,
+      buy: marker ? line : undefined,
     };
   });
 
-  const hasInvested = (investedPoints?.length ?? 0) > 0;
-
   return (
-    <ResponsiveContainer width="100%" height={360}>
-      <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-        <defs>
-          {/* A soft fill under the line gives the series visual weight
-              without the heavier ink of a solid area. */}
-          <linearGradient id="valueFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={lineColor} stopOpacity={0.22} />
-            <stop offset="100%" stopColor={lineColor} stopOpacity={0} />
-          </linearGradient>
-        </defs>
-
+    <ResponsiveContainer width="100%" height={height}>
+      <ComposedChart data={data} margin={{ top: 24, right: 8, bottom: 0, left: 0 }} accessibilityLayer aria-label={label}>
         <CartesianGrid {...gridProps} />
         {drawdown && (
           <ReferenceArea
             x1={drawdown.from}
             x2={drawdown.to}
-            fill={chart.neg}
-            fillOpacity={0.12}
+            // Neutral: red here means "below what you paid", which a fall
+            // from a peak isn't necessarily.
+            fill={chart.muted}
+            fillOpacity={0.13}
             stroke="none"
+            label={<DrawdownLabel alignEnd={points.findIndex((p) => p.date >= drawdown.from) > points.length / 2} />}
           />
         )}
-        <XAxis
-          dataKey="date"
-          ticks={pickTicks(points)}
-          tickFormatter={monthLabel}
-          {...axisProps}
-        />
+        <XAxis dataKey="date" ticks={pickTicks(points)} tickFormatter={monthLabel} minTickGap={16} {...axisProps} />
         <YAxis
-          tickFormatter={(v) => compact(Number(v))}
-          width={52}
-          domain={["auto", "auto"]}
+          tickFormatter={(v) => (showsReturn ? percent(Number(v), 0) : compact(Number(v)))}
+          width={44}
+          domain={whole ? [0, "auto"] : ["auto", "auto"]}
           {...axisProps}
         />
-        {hasInvested && (
-          <YAxis
-            yAxisId="right"
-            orientation="right"
-            tickFormatter={(v) => percent(Number(v))}
-            width={52}
-            domain={["auto", "auto"]}
-            {...axisProps}
-          />
-        )}
-        <Tooltip
-          content={<ChartTooltip unit={unit} />}
-          cursor={{ stroke: chart.grid, strokeWidth: 1 }}
-        />
-        <Legend
-          iconSize={8}
-          wrapperStyle={{ fontSize: 12, color: chart.muted, paddingTop: 8 }}
-        />
+        <Tooltip content={<ChartTooltip currency={currency} />} cursor={{ stroke: chart.muted, strokeWidth: 1 }} />
 
-        <Area
-          dataKey="value"
-          stroke="none"
-          fill="url(#valueFill)"
-          legendType="none"
-          {...noAnimation}
-        />
-        {hasInvested && (
-          <Line
-            dataKey="invested"
-            stroke={chart.muted}
-            strokeWidth={1.5}
-            strokeDasharray="4 4"
-            dot={false}
-            type="stepAfter"
-            name="Investito"
-            connectNulls
-            {...noAnimation}
-          />
+        {showsReturn ? (
+          <>
+            <ReferenceLine y={0} stroke={chart.muted} />
+            <Line dataKey="line" stroke={color} strokeWidth={2} dot={false} connectNulls {...noAnimation} />
+          </>
+        ) : (
+          <>
+            {whole && (
+              <Area dataKey="invested" type="stepAfter" stroke="none" fill={chart.paid} fillOpacity={0.35} {...noAnimation} />
+            )}
+            {/* An averaged line lags behind every purchase: a band drawn
+                against it would show losses that never happened. */}
+            {smoothing <= 1 && (
+              <>
+                <Area dataKey="up" stroke="none" fill={chart.pos} fillOpacity={0.28} activeDot={false} {...noAnimation} />
+                <Area dataKey="down" stroke="none" fill={chart.neg} fillOpacity={0.28} activeDot={false} {...noAnimation} />
+              </>
+            )}
+            <Line
+              dataKey="invested"
+              type="stepAfter"
+              stroke={chart.paid}
+              strokeWidth={2}
+              dot={false}
+              activeDot={false}
+              {...noAnimation}
+            />
+            <Line dataKey="line" stroke={color} strokeWidth={2} dot={false} {...noAnimation} />
+          </>
         )}
-        <Line
-          dataKey="value"
-          stroke={lineColor}
-          strokeWidth={2}
-          dot={false}
-          name="Valore"
-          {...noAnimation}
-        />
-        {hasInvested && (
-          <Line
-            yAxisId="right"
-            dataKey="gainPct"
-            stroke={chart.pos}
-            strokeWidth={1.5}
-            dot={false}
-            name="Rendimento %"
-            connectNulls
-            {...noAnimation}
-          />
-        )}
-        <Scatter dataKey="buy" fill="#ff6b81" name="Acquisto" {...noAnimation} />
+        <Scatter dataKey="buy" fill={chart.text} stroke={chart.surface} strokeWidth={2} {...noAnimation} />
       </ComposedChart>
     </ResponsiveContainer>
+  );
+}
+
+/** Key for the value chart. Plain HTML so it wraps and scales with text. */
+export function HistoryLegend({
+  color,
+  buys,
+  metric,
+  smoothing,
+}: {
+  color: string;
+  buys: boolean;
+  metric: HistoryMetric;
+  smoothing: number;
+}) {
+  const average = smoothing > 1 ? `, media a ${smoothing} giorni` : "";
+  return (
+    <ul className="legend">
+      {metric === "value" ? (
+        <>
+          <li><span className="line-key" style={{ background: color }} />Valore{average}</li>
+          <li><span className="line-key" style={{ background: "var(--paid)" }} />Versato</li>
+          {smoothing <= 1 && (
+            <>
+              <li><span className="area-key" style={{ background: "var(--pos)" }} />Guadagno</li>
+              <li><span className="area-key" style={{ background: "var(--neg)" }} />Perdita</li>
+            </>
+          )}
+        </>
+      ) : (
+        <li><span className="line-key" style={{ background: color }} />Guadagno in % sul versato{average}</li>
+      )}
+      {buys && <li><span className="dot" style={{ background: "var(--text)" }} />Acquisto</li>}
+    </ul>
   );
 }

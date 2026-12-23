@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   useInstruments,
   useSetTargetAllocation,
@@ -10,7 +10,8 @@ import { extractErrorMessage } from "../lib/apiError";
 import { money, percent } from "../lib/format";
 import { parseLocaleNumber, parseMoney } from "../lib/number";
 import { monthsToTarget, planToTarget, typicalMonthlyPayment } from "../lib/target";
-import { InfoTip } from "./InfoTip";
+import { useInstrumentColor } from "../lib/useInstrumentColor";
+import { Notice, NumberField, Panel } from "./ui";
 
 const TIP =
   "Quanto devi ancora comprare per arrivare ai pesi che vuoi, senza vendere nulla. I pesi si calcolano solo fra gli strumenti con un obiettivo: gli altri restano fuori dal conto.";
@@ -43,7 +44,16 @@ export function TargetPanel({
 }) {
   const { data: instruments } = useInstruments();
   const { data: transactions } = useTransactions();
+  const colorOf = useInstrumentColor();
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
   const [editing, setEditing] = useState(false);
+
+  // The form takes the button's place: give focus back when it closes.
+  useEffect(() => {
+    if (wasEditing.current && !editing) editButton.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   // null = untouched: show the estimate from past purchases.
   const [payment, setPayment] = useState<string | null>(readStoredPayment);
 
@@ -72,105 +82,89 @@ export function TargetPanel({
   const months = plan ? monthsToTarget(plan, parseMoney(paymentText)) : null;
   const mix = plan?.rows.map((r) => `${nameOf.get(r.id)} ${percent(r.target)}`).join(", ");
 
-  return (
-    <section className="panel">
-      <div className="panel-header">
-        <div className="panel-title">
-          <h2>
-            Verso l'obiettivo <InfoTip text={TIP} />
-          </h2>
-        </div>
-        {!editing && (
-          <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>
-            {targeted.length > 0 ? "Modifica obiettivi" : "Imposta obiettivi"}
-          </button>
-        )}
-      </div>
+  const action = !editing && (
+    <button ref={editButton} type="button" className="btn" onClick={() => setEditing(true)}>
+      {targeted.length > 0 ? "Modifica" : "Imposta"}
+    </button>
+  );
 
+  return (
+    <Panel title="Verso l'obiettivo" tip={TIP} aside={action}>
       {editing ? (
         <TargetForm instruments={tracked} onClose={() => setEditing(false)} />
       ) : targeted.length === 0 ? (
-        <p className="placeholder">
-          Imposta il peso che vuoi per ogni ETF: vedrai quanto manca e quando reimpostare il PAC.
+        <p className="muted">
+          Scegli il peso che vuoi per ogni ETF: vedrai quanto manca e quando reimpostare il PAC.
         </p>
       ) : unpriced.length > 0 ? (
-        <p className="placeholder">
+        <p className="muted">
           Manca il prezzo o il cambio di {unpriced.map((i) => i.name).join(", ")}: senza, i pesi non
           si possono calcolare.
         </p>
       ) : !plan ? (
-        <p className="placeholder">
+        <p className="muted">
           Gli obiettivi degli strumenti inclusi non sommano più a 100%, oppure non ne possiedi ancora
-          nessuno. Controllali con "Modifica obiettivi".
+          nessuno. Controllali con "Modifica".
         </p>
       ) : (
         <>
-          {plan.rows.map((r) => (
-            <div key={r.id} className="contrib-row">
-              <span className="cell-primary">{nameOf.get(r.id)}</span>
-              <div className="target-track" aria-hidden="true">
-                <div className="target-bar" style={{ width: `${r.weight * 100}%` }} />
-                <div className="target-mark" style={{ left: `${r.target * 100}%` }} />
-              </div>
-              <span className="contrib-value">{percent(r.weight)}</span>
-              <span className="contrib-detail">
-                obiettivo {percent(r.target)}
-                {plan.reached
-                  ? ""
-                  : r.missing < 0.5
-                    ? " · per ora non comprarne"
-                    : r.missingShares === 0
-                      ? " · manca meno di mezza quota"
-                    : ` · mancano ${money(r.missing, currency, 0)}${
-                        r.missingShares != null
-                          ? ` (circa ${r.missingShares} ${r.missingShares === 1 ? "quota" : "quote"})`
-                          : ""
-                      } · ${percent(r.paymentShare, 0)} di ogni rata`}
-              </span>
-            </div>
-          ))}
+          <ul className="bar-list">
+            {plan.rows.map((r) => (
+              <li key={r.id}>
+                <span className="bar-name">{nameOf.get(r.id)}</span>
+                <span className="bar-value">
+                  {percent(r.weight)} <span className="muted">su {percent(r.target)}</span>
+                </span>
+                <div className="bar-track" aria-hidden="true">
+                  <span className="bar-fill" style={{ width: `${r.weight * 100}%`, background: colorOf(r.id) }} />
+                  <span className="bar-goal" style={{ left: `${r.target * 100}%` }} />
+                </div>
+                {!plan.reached && (
+                  <p className="bar-note">
+                    {r.missing < 0.5
+                      ? "Per ora non comprarne."
+                      : r.missingShares === 0
+                        ? "Manca meno di mezza quota."
+                        : `Mancano ${money(r.missing, currency, 0)}${
+                            r.missingShares != null
+                              ? `, circa ${r.missingShares} ${r.missingShares === 1 ? "quota" : "quote"}`
+                              : ""
+                          }. Destina il ${percent(r.paymentShare, 0)} di ogni rata.`}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
 
           {plan.reached ? (
-            <div className="notice" style={{ marginTop: "var(--s5)", marginBottom: 0 }}>
-              <span aria-hidden="true">✓</span>
-              <span>Obiettivo raggiunto: puoi reimpostare il PAC su {mix}.</span>
-            </div>
+            <Notice tone="ok">Obiettivo raggiunto: puoi reimpostare il PAC su {mix}.</Notice>
           ) : (
             <div className="target-footer">
-              <label className="field">
-                <span className="field-label">
-                  Rata mensile ({currency}
-                  {payment === null && estimate != null ? ", stimata dai tuoi acquisti" : ""})
-                </span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={paymentText}
-                  onChange={(e) => {
-                    setPayment(e.target.value);
-                    storePayment(e.target.value);
-                  }}
-                />
-              </label>
               <p>
-                Mancano <strong>{money(plan.totalMissing, currency, 0)}</strong> in tutto
                 {months != null && (
                   <>
-                    : circa <strong>{months === 1 ? "1 mese" : `${months} mesi`}</strong> per arrivare
-                    entro 2 punti dall'obiettivo
+                    In circa <strong>{months === 1 ? "1 mese" : `${months} mesi`}</strong> arrivi entro 2
+                    punti dall'obiettivo.{" "}
                   </>
                 )}
-                .{" "}
-                <span className="placeholder">
-                  Ai prezzi di oggi, versando nelle proporzioni indicate. Se i prezzi si muovono, il
-                  conto cambia.
-                </span>
+                Per i pesi esatti mancano {money(plan.totalMissing, currency, 0)}.{" "}
+                <span className="muted">Stima ai prezzi di oggi: se si muovono, il conto cambia.</span>
               </p>
+              <NumberField
+                label="Rata mensile"
+                tip="Parte dal valore tipico dei tuoi ultimi tre mesi di acquisti. Se la cambi, resta salvata in questo browser."
+                value={paymentText}
+                suffix="€"
+                onChange={(v) => {
+                  setPayment(v);
+                  storePayment(v);
+                }}
+              />
             </div>
           )}
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -209,33 +203,33 @@ function TargetForm({ instruments, onClose }: { instruments: InstrumentOut[]; on
   }
 
   return (
-    <form onSubmit={handleSubmit}>
+    <form className="stack" onSubmit={handleSubmit}>
       <div className="form-grid">
-        {instruments.map((i) => (
-          <label key={i.id} className="field">
-            <span className="field-label">{i.name} (%)</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="fuori dal conto"
-              value={values[i.id] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, [i.id]: e.target.value }))}
-            />
-          </label>
+        {instruments.map((i, index) => (
+          <NumberField
+            key={i.id}
+            focusOnMount={index === 0}
+            invalid={error !== null && Number.isNaN(parsed[index].pct)}
+            label={i.name}
+            suffix="%"
+            placeholder="Escluso"
+            value={values[i.id] ?? ""}
+            onChange={(v) => setValues((prev) => ({ ...prev, [i.id]: v }))}
+          />
         ))}
       </div>
-      <div className="row" style={{ marginTop: "var(--s4)" }}>
+      <p className="muted" role="status">
+        Totale {Number.isNaN(sum) ? "–" : percent(sum / 100, 2)}. Lascia vuoto ciò che non deve contare.
+      </p>
+      {error && <Notice tone="error">{error}</Notice>}
+      <div className="row">
         <button type="submit" className="btn btn-primary" disabled={save.isPending}>
-          {save.isPending ? "Salvo…" : "Salva"}
+          {save.isPending ? "Salvo…" : "Salva obiettivi"}
         </button>
         <button type="button" className="btn" onClick={onClose}>
           Annulla
         </button>
-        <span className="placeholder">
-          Totale {Number.isNaN(sum) ? "—" : percent(sum / 100, 2)} · vuoto = fuori dal conto
-        </span>
       </div>
-      {error && <p className="error-banner">{error}</p>}
     </form>
   );
 }

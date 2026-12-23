@@ -1,10 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html lang="it">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/finance_monitor-icon.svg?v=2" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/finance_monitor-icon.svg?v=3" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#eef2f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111a22" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="Il tuo portafoglio: quanto hai versato, quanto vale, dove sta andando." />
     <title>Finance Monitor</title>
+    <script>
+      // Before first paint, so a forced theme never flashes the other one.
+      try {
+        const t = localStorage.getItem("fm.theme");
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

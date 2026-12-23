@@ -1,320 +1,200 @@
-import { useState } from "react";
-import { usePortfolioSummary, useRefreshPrices, useSetManualPrice } from "../api/hooks";
-import { AllocationBar } from "../components/AllocationBar";
+import { useMemo } from "react";
+import { usePortfolioHistory, usePortfolioSummary, useRefreshPrices, type PortfolioSummaryOut } from "../api/hooks";
 import { ContributionBars } from "../components/ContributionBars";
+import { HistoryChart } from "../components/HistoryChart";
+import { Icon } from "../components/Icon";
+import { useOpenImport } from "../components/ImportContext";
+import { PositionList } from "../components/PositionList";
+import { SplitBar } from "../components/SplitBar";
 import { TargetPanel } from "../components/TargetPanel";
-import { InfoTip } from "../components/InfoTip";
-import { amount, money, percent, signedMoney, signedPercent, quantity, toneOf } from "../lib/format";
-import { parseLocaleNumber } from "../lib/number";
-
-const PRICE_BADGE: Record<string, { label: string; cls: string }> = {
-  ok: { label: "auto", cls: "badge-ok" },
-  manual: { label: "manuale", cls: "badge-manual" },
-  missing: { label: "mancante", cls: "badge-missing" },
-};
+import { EmptyState, Loading, Metric, Notice, PageHeader, Panel } from "../components/ui";
+import { extractErrorMessage } from "../lib/apiError";
+import { money, percent, signedPercent, toneOf } from "../lib/format";
+import { href } from "../lib/router";
+import { useCompact } from "../lib/useMediaQuery";
 
 const TIP = {
-  invested:
-    "Capitale effettivamente versato: controvalori d'acquisto più commissioni, dalle transazioni importate (al netto delle vendite).",
-  pnl: "Profitto/perdita latente = Valore totale − Capitale investito. Non realizzato finché non vendi.",
-  ret: "Rendimento semplice = P/L in percentuale sul capitale investito. NON annualizzato: è il guadagno totale sul periodo, qualunque ne sia la durata.",
-  xirr: "Rendimento annualizzato money-weighted (XIRR): tiene conto di quanto tempo ogni versamento è rimasto investito. Su finestre brevi (<1 anno) tende a sovrastimare.",
-  quantity: "Quote detenute, calcolate dalle transazioni importate.",
-  price:
-    "Fonte dell'ultimo prezzo: auto (yfinance), manuale (inserito a mano) o mancante (serve un ticker o un prezzo).",
-  cost: "Capitale investito nella posizione, commissioni incluse.",
-  value: "Valore di mercato attuale: quantità × prezzo corrente.",
-  pnlPos: "Profitto/perdita latente della posizione = Valore − Costo.",
-  retPos: "Rendimento semplice della posizione = P/L sul suo costo. Non annualizzato.",
-  xirrPos: "Rendimento annualizzato (XIRR) della posizione, dai suoi acquisti e dal valore attuale.",
+  ret: "Guadagno diviso per quanto hai versato, commissioni incluse. È il totale su tutto il periodo, non un tasso annuo.",
+  xirr: "Rendimento annuo (XIRR) che tiene conto di quando hai fatto ogni versamento. Con meno di un anno di storia tende a esagerare, in un senso o nell'altro.",
   contribution:
-    "Quanti punti del rendimento totale vengono da ogni posizione: quota del capitale versato × rendimento della posizione. La somma dà il Rendimento qui sopra. Un ETF piccolo può rendere molto e contribuire poco.",
-  weight: "Peso della posizione sul valore totale del portafoglio.",
+    "Quanti punti del rendimento totale vengono da ogni posizione: quota del capitale versato per rendimento della posizione. Sommati danno il rendimento qui sopra. Un ETF piccolo può rendere molto e contribuire poco.",
 };
+
+/** Loads on its own: the history comes from the price provider and must
+ * never hold back the figures, which are already stored. */
+function GrowthChart({ positions }: { positions: PortfolioSummaryOut["positions"] }) {
+  const { data, isLoading } = usePortfolioHistory();
+  const compact = useCompact();
+  const height = compact ? 200 : 280;
+
+  const [value, invested] = useMemo(
+    () => [
+      (data?.portfolio ?? []).map((p) => ({ date: p.date, value: p.value })),
+      (data?.portfolio ?? []).map((p) => ({ date: p.date, value: p.invested })),
+    ],
+    [data],
+  );
+
+  if (isLoading) return <Loading label="Carico l'andamento" height={height} />;
+  if (!data || value.length < 2) return null;
+
+  // Held but without price history, or quoted in another currency: the
+  // chart can't include them, and would silently disagree with the total.
+  const leftOut = positions.filter(
+    (p) => data.series.find((s) => s.instrument_id === p.instrument_id)?.currency !== data.base_currency,
+  );
+  return (
+    <figure className="growth">
+      <HistoryChart points={value} investedPoints={invested} currency={data.base_currency} height={height} whole />
+      <figcaption>
+        <ul className="legend">
+          <li><span className="area-key" style={{ background: "var(--paid)" }} />Versato</li>
+          <li><span className="line-key" style={{ background: "var(--accent)" }} />Valore</li>
+        </ul>
+        <a href={href("storico")}>Apri lo storico</a>
+      </figcaption>
+      {leftOut.length > 0 && (
+        <p className="muted footnote">
+          Il grafico non comprende {leftOut.map((p) => p.instrument_name).join(", ")}.
+        </p>
+      )}
+    </figure>
+  );
+}
 
 export function DashboardView() {
   const { data: summary, isLoading, error } = usePortfolioSummary();
-  const refreshPrices = useRefreshPrices();
-  const setManualPrice = useSetManualPrice();
-  const [manualEdits, setManualEdits] = useState<Record<number, string>>({});
+  const refresh = useRefreshPrices();
+  const openImport = useOpenImport();
 
   if (isLoading) {
     return (
-      <section className="panel">
-        <div className="stack">
-          <div className="skeleton" style={{ width: "40%", height: 40 }} />
-          <div className="skeleton" style={{ width: "70%" }} />
-          <div className="skeleton" style={{ width: "55%" }} />
-        </div>
-      </section>
+      <>
+        <PageHeader title="Dashboard" />
+        <Loading label="Carico il portafoglio" />
+      </>
     );
   }
   if (error || !summary) {
-    return <p className="error-banner">Errore nel caricamento del riepilogo.</p>;
+    return (
+      <>
+        <PageHeader title="Dashboard" />
+        <Notice tone="error">Il portafoglio non si è caricato. Ricarica la pagina per riprovare.</Notice>
+      </>
+    );
+  }
+  if (summary.positions.length === 0) {
+    return (
+      <>
+        <PageHeader title="Dashboard" />
+        <EmptyState title="Il portafoglio è vuoto">
+          <p>Importa i movimenti di Fineco: posizioni, costi e rendimenti si calcolano da lì.</p>
+          <button type="button" className="btn btn-primary" onClick={openImport}>
+            Importa movimenti
+          </button>
+        </EmptyState>
+      </>
+    );
   }
 
   const base = summary.base_currency;
   const invested = summary.total_cost_base;
   const simpleReturn = invested > 0 ? summary.total_pnl_base / invested : null;
-  const pnlTone = toneOf(summary.total_pnl_base);
-
   const priced = summary.positions.filter((p) => p.value_base !== null);
-  const needsAttention = summary.positions.filter((p) => p.price_status === "missing");
-
-  if (summary.positions.length === 0) {
-    return (
-      <section className="panel">
-        <div className="empty-state">
-          <span className="empty-state-icon" aria-hidden="true">
-            ◈
-          </span>
-          <p className="empty-state-title">Nessuna posizione</p>
-          <p>Importa l'export Fineco dal tab Strumenti per popolare il portafoglio.</p>
-        </div>
-      </section>
-    );
-  }
+  const unpriced = summary.positions.filter((p) => p.value_base === null);
+  const refreshed = (refresh.data ?? []).filter((r) =>
+    summary.positions.some((p) => p.instrument_id === r.instrument_id),
+  );
+  const stale = summary.positions.filter((p) =>
+    refreshed.some((r) => r.instrument_id === p.instrument_id && r.status !== "ok"),
+  );
+  const missingPrice = unpriced.some((p) => p.exclusion_reason !== "missing_fx");
+  const missingFx = unpriced.some((p) => p.exclusion_reason === "missing_fx");
+  const currencies = Object.entries(summary.currency_exposure);
 
   return (
-    <div>
-      <section className="panel">
-        <div className="metric-hero">
+    <>
+      <PageHeader title="Dashboard">
+        <span className="muted" role="status">
+          {refresh.isError
+            ? `Prezzi non aggiornati: ${extractErrorMessage(refresh.error)}`
+            : refresh.isSuccess
+              ? stale.length === 0
+                ? "Prezzi aggiornati"
+                : stale.length === refreshed.length
+                  ? "Nessun prezzo aggiornato"
+                  : `Prezzi aggiornati, tranne ${stale.map((p) => p.instrument_name).join(", ")}`
+              : ""}
+        </span>
+        <button type="button" className="btn" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+          <Icon name="refresh" size={18} />
+          {refresh.isPending ? "Aggiorno…" : "Aggiorna prezzi"}
+        </button>
+      </PageHeader>
+
+      {unpriced.length > 0 && (
+        <Notice>
+          {unpriced.length === 1
+            ? `${unpriced[0].instrument_name} è fuori dai totali, perché manca il prezzo o il cambio.`
+            : `${unpriced.length} posizioni sono fuori dai totali, perché manca il prezzo o il cambio.`}{" "}
+          {missingPrice && (
+            <>
+              Scrivi il prezzo nella lista qui sotto, oppure imposta il ticker in{" "}
+              <a href={href("strumenti")}>Strumenti</a>.{" "}
+            </>
+          )}
+          {missingFx && "Per il cambio, riprova più tardi con Aggiorna prezzi."}
+        </Notice>
+      )}
+
+      <section className="hero" aria-label="Valore del portafoglio">
+        <div className="hero-figures">
           <div>
-            <div className="metric-label">Valore totale</div>
-            <div className="metric-hero-value">{money(summary.total_value_base, base)}</div>
-            <div className={`metric-hero-delta ${pnlTone}`}>
-              <span>{signedMoney(summary.total_pnl_base, base)}</span>
-              {simpleReturn != null && <span>({signedPercent(simpleReturn)})</span>}
-            </div>
+            <p className="muted">Il tuo portafoglio vale</p>
+            <p className="hero-value">{money(summary.total_value_base, base)}</p>
           </div>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => refreshPrices.mutate()}
-            disabled={refreshPrices.isPending}
+          <SplitBar paid={invested} value={summary.total_value_base} currency={base} />
+          <dl className="metrics">
+            <Metric
+              label="Rendimento"
+              tip={TIP.ret}
+              value={simpleReturn != null ? signedPercent(simpleReturn) : "–"}
+              tone={toneOf(simpleReturn)}
+            />
+            <Metric
+              label="Annualizzato"
+              tip={TIP.xirr}
+              value={summary.xirr != null ? signedPercent(summary.xirr) : "–"}
+              tone={toneOf(summary.xirr)}
+            />
+          </dl>
+        </div>
+        <GrowthChart positions={summary.positions} />
+      </section>
+
+      <Panel
+        title="Posizioni"
+        aside={
+          currencies.length > 1 && (
+            <span className="muted">{currencies.map(([c, f]) => `${c} ${percent(f, 0)}`).join(", ")}</span>
+          )
+        }
+      >
+        <PositionList positions={summary.positions} total={summary.total_value_base} currency={base} />
+      </Panel>
+
+      <div className="columns">
+        <TargetPanel positions={summary.positions} currency={base} />
+        {simpleReturn != null && (
+          <Panel
+            title="Contributo al rendimento"
+            tip={TIP.contribution}
+            aside={<span className="muted">Totale {signedPercent(simpleReturn)}</span>}
           >
-            {refreshPrices.isPending ? "Aggiorno…" : "↻ Aggiorna prezzi"}
-          </button>
-        </div>
-
-        <div className="metric-grid">
-          <div className="metric">
-            <span className="metric-label">
-              Capitale investito <InfoTip text={TIP.invested} />
-            </span>
-            <span className="metric-value">{money(invested, base)}</span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">
-              P/L latente <InfoTip text={TIP.pnl} />
-            </span>
-            <span className={`metric-value ${pnlTone}`}>
-              {signedMoney(summary.total_pnl_base, base)}
-            </span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">
-              Rendimento <InfoTip text={TIP.ret} />
-            </span>
-            <span className={`metric-value ${toneOf(simpleReturn)}`}>
-              {simpleReturn != null ? signedPercent(simpleReturn) : "—"}
-            </span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">
-              Annualizzato (XIRR) <InfoTip text={TIP.xirr} />
-            </span>
-            <span className={`metric-value ${toneOf(summary.xirr)}`}>
-              {summary.xirr != null ? signedPercent(summary.xirr) : "—"}
-            </span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">Posizioni</span>
-            <span className="metric-value">{summary.positions.length}</span>
-          </div>
-        </div>
-      </section>
-
-      {needsAttention.length > 0 && (
-        <div className="notice">
-          <span aria-hidden="true">⚠</span>
-          <span>
-            {needsAttention.length === 1
-              ? `${needsAttention[0].instrument_name} non ha un prezzo: è escluso dai totali.`
-              : `${needsAttention.length} posizioni senza prezzo: sono escluse dai totali.`}{" "}
-            Imposta un ticker in Strumenti, oppure un prezzo manuale qui sotto.
-          </span>
-        </div>
-      )}
-
-      {/* The old currency pie rendered a single 100% slice for a
-          single-currency portfolio — a whole panel for no information.
-          Allocation by position is what actually varies. */}
-      <section className="panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <h2>Allocazione</h2>
-          </div>
-          <span className="placeholder">
-            {Object.keys(summary.currency_exposure).length > 1
-              ? Object.entries(summary.currency_exposure)
-                  .map(([ccy, f]) => `${ccy} ${percent(f, 0)}`)
-                  .join(" · ")
-              : `100% ${base}`}
-          </span>
-        </div>
-        <AllocationBar
-          slices={priced.map((p) => ({
-            key: p.instrument_name,
-            value: p.value_base as number,
-          }))}
-          total={summary.total_value_base}
-          currency={base}
-        />
-      </section>
-
-      <TargetPanel positions={summary.positions} currency={base} />
-
-      {simpleReturn != null && (
-        <section className="panel">
-          <div className="panel-header">
-            <div className="panel-title">
-              <h2>
-                Contributo al rendimento <InfoTip text={TIP.contribution} />
-              </h2>
-            </div>
-            <span className="placeholder">totale {signedPercent(simpleReturn)}</span>
-          </div>
-          <ContributionBars positions={priced} totalCost={invested} currency={base} />
-        </section>
-      )}
-
-      <section className="panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <h2>Posizioni</h2>
-          </div>
-        </div>
-
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Strumento</th>
-                <th className="num">
-                  <span className="th-inner">
-                    Quantità <InfoTip text={TIP.quantity} />
-                  </span>
-                </th>
-                <th>
-                  <span className="th-inner">
-                    Prezzo <InfoTip text={TIP.price} />
-                  </span>
-                </th>
-                <th className="num">
-                  <span className="th-inner">
-                    Costo <InfoTip text={TIP.cost} />
-                  </span>
-                </th>
-                <th className="num">
-                  <span className="th-inner">
-                    Valore <InfoTip text={TIP.value} />
-                  </span>
-                </th>
-                <th className="num">
-                  <span className="th-inner">
-                    Peso <InfoTip text={TIP.weight} />
-                  </span>
-                </th>
-                <th className="num">
-                  <span className="th-inner">
-                    P/L <InfoTip text={TIP.pnlPos} />
-                  </span>
-                </th>
-                <th className="num">
-                  <span className="th-inner">
-                    Rend. <InfoTip text={TIP.retPos} />
-                  </span>
-                </th>
-                <th className="num">
-                  <span className="th-inner">
-                    XIRR <InfoTip text={TIP.xirrPos} />
-                  </span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {summary.positions.map((p) => {
-                const badge = PRICE_BADGE[p.price_status] ?? PRICE_BADGE.missing;
-                const posReturn =
-                  p.pnl_base != null && p.cost_base != null && p.cost_base > 0
-                    ? p.pnl_base / p.cost_base
-                    : null;
-                const weight =
-                  p.value_base != null && summary.total_value_base > 0
-                    ? p.value_base / summary.total_value_base
-                    : null;
-
-                return (
-                  <tr key={p.instrument_id}>
-                    <td>
-                      <span className="cell-primary">{p.instrument_name}</span>
-                      <span className="cell-sub">{p.price_currency}</span>
-                    </td>
-                    <td className="num">{quantity(p.quantity)}</td>
-                    <td>
-                      <span className={`badge ${badge.cls}`}>{badge.label}</span>
-                      {p.price_status === "missing" && (
-                        <span className="row" style={{ marginTop: 6 }}>
-                          <input
-                            className="input"
-                            type="text"
-                            inputMode="decimal"
-                            placeholder="prezzo"
-                            style={{ width: 90 }}
-                            value={manualEdits[p.instrument_id] ?? ""}
-                            onChange={(e) =>
-                              setManualEdits((m) => ({ ...m, [p.instrument_id]: e.target.value }))
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => {
-                              const value = parseLocaleNumber(manualEdits[p.instrument_id] ?? "");
-                              if (!Number.isNaN(value) && value > 0) {
-                                setManualPrice.mutate({
-                                  instrumentId: p.instrument_id,
-                                  price: value,
-                                  currency: p.price_currency,
-                                });
-                              }
-                            }}
-                          >
-                            Salva
-                          </button>
-                        </span>
-                      )}
-                    </td>
-                    <td className="num">{p.cost_base != null ? amount(p.cost_base) : "—"}</td>
-                    <td className="num">{p.value_base != null ? amount(p.value_base) : "—"}</td>
-                    <td className="num">{weight != null ? percent(weight, 1) : "—"}</td>
-                    <td className={`num ${toneOf(p.pnl_base)}`}>
-                      {p.pnl_base != null ? signedMoney(p.pnl_base, base) : "—"}
-                    </td>
-                    <td className={`num ${toneOf(posReturn)}`}>
-                      {posReturn != null ? signedPercent(posReturn) : "—"}
-                    </td>
-                    <td className={`num ${toneOf(p.xirr)}`}>
-                      {p.xirr != null ? signedPercent(p.xirr) : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
+            <ContributionBars positions={priced} totalCost={invested} currency={base} />
+          </Panel>
+        )}
+      </div>
+    </>
   );
 }

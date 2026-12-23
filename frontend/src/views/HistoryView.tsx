@@ -1,39 +1,49 @@
 import { useMemo, useState } from "react";
 import { usePortfolioHistory, useTransactions } from "../api/hooks";
-import { HistoryChart } from "../components/HistoryChart";
-import { ImportTransactions } from "../components/ImportTransactions";
+import { HistoryChart, HistoryLegend, type HistoryMetric } from "../components/HistoryChart";
+import { useOpenImport } from "../components/ImportContext";
 import { RiskPanel } from "../components/RiskPanel";
+import { EmptyState, InstrumentPicker, Loading, Notice, PageHeader, Panel, Segmented, Switch } from "../components/ui";
+import { money, shortDate, signedMoney, signedPercent, toneOf } from "../lib/format";
 import { maxDrawdown } from "../lib/risk";
+import { href, replaceEtf } from "../lib/router";
 import {
   buildMarkers,
   HORIZONS,
-  movingAverage,
   sliceByHorizon,
   type BuyEvent,
   type Horizon,
   type TsPoint,
 } from "../lib/timeseries";
+import { lineColor, useInstrumentColor } from "../lib/useInstrumentColor";
+import { useCompact } from "../lib/useMediaQuery";
 
 // "portfolio" = aggregate; a number = a single instrument_id.
 type Selection = "portfolio" | number;
 
 const SMOOTHING_OPTIONS = [
-  { label: "Nessuno", value: 1 },
+  { label: "No", value: 1 },
   { label: "7 giorni", value: 7 },
   { label: "30 giorni", value: 30 },
   { label: "90 giorni", value: 90 },
 ];
 
-export function HistoryView() {
+export function HistoryView({ etf }: { etf: number | null }) {
   const { data, isLoading, error } = usePortfolioHistory();
   const { data: transactions } = useTransactions();
 
-  const [selection, setSelection] = useState<Selection>("portfolio");
+  const colorOf = useInstrumentColor();
+  const compact = useCompact();
+  const openImport = useOpenImport();
+
+  // The instrument lives in the URL, so other pages can link to it. One
+  // that isn't in the data (sold, excluded) falls back to the portfolio.
+  const selection: Selection =
+    etf !== null && data?.series.some((s) => s.instrument_id === etf) ? etf : "portfolio";
+  const [metric, setMetric] = useState<HistoryMetric>("value");
   const [horizon, setHorizon] = useState<Horizon>("MAX");
   const [smoothing, setSmoothing] = useState<number>(1);
   const [showBuys, setShowBuys] = useState<boolean>(true);
-
-  const baseCurrency = data?.base_currency ?? "EUR";
 
   // Raw series for the current selection, before horizon slicing /
   // smoothing. Both views plot the € value actually held (qty * price),
@@ -51,10 +61,9 @@ export function HistoryView() {
       .map((p) => ({ date: p.date, value: p.position_value as number }));
   }, [data, selection]);
 
-  const points = useMemo(
-    () => movingAverage(sliceByHorizon(rawPoints, horizon), smoothing),
-    [rawPoints, horizon, smoothing],
-  );
+  // Never smoothed: every figure on the page comes from here. The moving
+  // average is only a different way to draw the line, inside the chart.
+  const points = useMemo(() => sliceByHorizon(rawPoints, horizon), [rawPoints, horizon]);
 
   // Flow-neutral counterpart of rawPoints, for the risk figures: on the €
   // value, each contribution would pass for a gain. Never smoothed — that would shave the
@@ -79,14 +88,14 @@ export function HistoryView() {
   // Cumulative-invested overlay, for both the portfolio aggregate and a
   // single-instrument drill-down. Sliced to the horizon but never
   // smoothed — it's a capital step function, not a price to be averaged.
-  const investedPoints: TsPoint[] | undefined = useMemo(() => {
-    if (!data) return undefined;
+  const investedPoints: TsPoint[] = useMemo(() => {
+    if (!data) return [];
     if (selection === "portfolio") {
       const raw = data.portfolio.map((p) => ({ date: p.date, value: p.invested }));
       return sliceByHorizon(raw, horizon);
     }
     const series = data.series.find((s) => s.instrument_id === selection);
-    if (!series) return undefined;
+    if (!series) return [];
     const raw = series.points
       .filter((p) => p.invested != null)
       .map((p) => ({ date: p.date, value: p.invested as number }));
@@ -111,142 +120,137 @@ export function HistoryView() {
     [showBuys, points, buys],
   );
 
-  const selectedName =
-    selection === "portfolio"
-      ? "Portafoglio"
-      : data?.series.find((s) => s.instrument_id === selection)?.name ?? "";
+  const color = selection === "portfolio" ? "var(--accent)" : lineColor(colorOf(selection));
+  const pick = (id: number | null) => replaceEtf("storico", id);
 
   if (isLoading) {
-    return <p className="placeholder">Caricamento storico… (può richiedere qualche secondo)</p>;
+    return (
+      <>
+        <PageHeader title="Storico" />
+        <Loading label="Scarico i prezzi storici, può servire qualche secondo" height={480} />
+      </>
+    );
   }
   if (error || !data) {
-    return <p className="error-banner">Errore nel caricamento dello storico.</p>;
+    return (
+      <>
+        <PageHeader title="Storico" />
+        <Notice tone="error">Lo storico non si è caricato. Ricarica la pagina per riprovare.</Notice>
+      </>
+    );
+  }
+  if (data.series.length === 0) {
+    return (
+      <>
+        <PageHeader title="Storico" />
+        {data.warnings.length > 0 ? (
+          <EmptyState title="Storico non disponibile">
+            {data.warnings.map((w) => (
+              <p key={w}>{w}</p>
+            ))}
+            <a className="btn" href={href("strumenti")}>
+              Controlla i ticker
+            </a>
+          </EmptyState>
+        ) : (
+          <EmptyState title="Ancora nessuno storico">
+            <p>Serve almeno un acquisto importato, con il ticker impostato in Strumenti.</p>
+            <button type="button" className="btn btn-primary" onClick={openImport}>
+              Importa movimenti
+            </button>
+          </EmptyState>
+        )}
+      </>
+    );
   }
 
+  const last = points.at(-1);
+  const lastInvested = investedPoints.at(-1)?.value ?? 0;
+  const gain = last ? last.value - lastInvested : 0;
+  const currency =
+    selection === "portfolio"
+      ? data.base_currency
+      : (data.series.find((s) => s.instrument_id === selection)?.currency ?? data.base_currency);
+
   return (
-    <div>
-      <section className="panel">
-        <div className="panel-header">
-          <div className="panel-title"><h2>Storico — {selectedName}</h2></div>
-          <span className="placeholder">
-            {points.length > 0
-              ? `${new Date(points[0].date).toLocaleDateString("it-IT")} → ${new Date(
-                  points[points.length - 1].date,
-                ).toLocaleDateString("it-IT")}`
-              : ""}
-          </span>
-        </div>
+    <>
+      <PageHeader title="Storico" />
+      <InstrumentPicker
+        allLabel="Portafoglio"
+        items={data.series.map((s) => ({ id: s.instrument_id, name: s.name, color: colorOf(s.instrument_id) }))}
+        value={selection === "portfolio" ? null : selection}
+        onChange={pick}
+      />
 
-        <div className="controls-row">
-          <div className="control-group">
-            <span className="control-label">Orizzonte</span>
-            <div className="segmented">
-              {HORIZONS.map((h) => (
-                <button
-                  key={h}
-                  type="button"
-                  className={horizon === h ? "active" : ""}
-                  onClick={() => setHorizon(h)}
-                >
-                  {h}
-                </button>
-              ))}
-            </div>
-          </div>
+      {data.warnings.length > 0 && (
+        <Notice>
+          {data.warnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+        </Notice>
+      )}
 
-          <div className="control-group">
-            <span className="control-label">Smoothing (media mobile)</span>
-            <div className="segmented">
-              {SMOOTHING_OPTIONS.map((o) => (
-                <button
-                  key={o.value}
-                  type="button"
-                  className={smoothing === o.value ? "active" : ""}
-                  onClick={() => setSmoothing(o.value)}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="control-group">
-            <span className="control-label">Acquisti</span>
-            <div className="segmented">
-              <button
-                type="button"
-                className={showBuys ? "active" : ""}
-                onClick={() => setShowBuys(true)}
-              >
-                Mostra
-              </button>
-              <button
-                type="button"
-                className={!showBuys ? "active" : ""}
-                onClick={() => setShowBuys(false)}
-              >
-                Nascondi
-              </button>
-            </div>
-          </div>
-        </div>
-
+      <Panel
+        title="Andamento"
+        aside={
+          <Segmented
+            label="Cosa mostrare"
+            value={metric}
+            onChange={setMetric}
+            options={[
+              { value: "value", label: "Euro" },
+              { value: "return", label: "Percentuale" },
+            ]}
+          />
+        }
+      >
+        {last && (
+          <p className="chart-reading">
+            <strong>{money(last.value, currency)}</strong>
+            {lastInvested > 0 && (
+              <span className={toneOf(gain)}>
+                {signedMoney(gain, currency)} ({signedPercent(gain / lastInvested)})
+              </span>
+            )}
+            <span className="muted">al {shortDate(last.date)}</span>
+          </p>
+        )}
         <HistoryChart
           points={points}
           markers={markers}
           investedPoints={investedPoints}
           drawdown={drawdown}
-          unit={
-            selection === "portfolio"
-              ? baseCurrency
-              : data?.series.find((s) => s.instrument_id === selection)?.currency
-          }
+          metric={metric}
+          smoothing={smoothing}
+          currency={currency}
+          color={color}
+          height={compact ? 280 : 400}
         />
-        {showBuys && markers.length > 0 && (
-          <p className="placeholder" style={{ marginTop: "var(--s2)" }}>
-            {markers.length} acquisti nell’orizzonte selezionato.
-          </p>
-        )}
-      </section>
+        <HistoryLegend color={color} buys={markers.length > 0} metric={metric} smoothing={smoothing} />
+        <div className="chart-controls">
+          <Segmented
+            label="Periodo"
+            value={horizon}
+            onChange={setHorizon}
+            options={HORIZONS.map((h) => ({ value: h, label: h === "MAX" ? "Tutto" : h }))}
+          />
+          <div className="row">
+            <Switch checked={showBuys} onChange={setShowBuys} label="Acquisti" />
+            <label className="select">
+              <span>Media mobile</span>
+              <select value={smoothing} onChange={(e) => setSmoothing(Number(e.target.value))}>
+                {SMOOTHING_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      </Panel>
 
       <RiskPanel points={indexPoints} />
-
-      <section className="panel">
-        <h2>Vista</h2>
-        <ImportTransactions />
-        <div className="chip-row">
-          <button
-            type="button"
-            className={selection === "portfolio" ? "chip active" : "chip"}
-            onClick={() => setSelection("portfolio")}
-          >
-            Portafoglio (aggregato)
-          </button>
-          {data.series.map((s) => (
-            <button
-              key={s.instrument_id}
-              type="button"
-              className={selection === s.instrument_id ? "chip active" : "chip"}
-              onClick={() => setSelection(s.instrument_id)}
-            >
-              {s.name}
-              {s.ticker ? ` (${s.ticker})` : ""}
-            </button>
-          ))}
-        </div>
-
-        {data.warnings.length > 0 && (
-          <ul className="stack">
-            {data.warnings.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ul>
-        )}
-        <p className="placeholder">
-          Sia l'aggregato sia le viste per singolo prodotto mostrano il valore effettivamente
-          detenuto (quote × prezzo), a partire dal primo acquisto.
-        </p>
-      </section>
-    </div>
+    </>
   );
 }

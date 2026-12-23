@@ -16,25 +16,25 @@ import type { TsPoint } from "../lib/timeseries";
 export function DrawdownChart({ points }: { points: TsPoint[] }) {
   return (
     <ResponsiveContainer width="100%" height={160}>
-      {/* Right margin matches HistoryChart's second axis so dates line up. */}
-      <AreaChart data={points} margin={{ top: 8, right: 60, bottom: 0, left: 0 }}>
+      <AreaChart aria-label="Grafico della distanza dal massimo" data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
         <CartesianGrid {...gridProps} />
-        <XAxis dataKey="date" ticks={pickTicks(points)} tickFormatter={monthLabel} {...axisProps} />
+        <XAxis dataKey="date" ticks={pickTicks(points)} tickFormatter={monthLabel} minTickGap={16} {...axisProps} />
         <YAxis
           tickFormatter={(v) => percent(Number(v), 0)}
-          width={52}
+          width={44}
           domain={["auto", 0]}
           {...axisProps}
         />
         <Tooltip
-          cursor={{ stroke: chart.grid, strokeWidth: 1 }}
+          cursor={{ stroke: chart.muted, strokeWidth: 1 }}
           content={({ active, payload, label }) =>
             active && payload?.length ? (
               <div className="chart-tooltip">
-                <div className="chart-tooltip-date">{shortDate(String(label))}</div>
-                <div style={{ color: chart.neg }}>
-                  Dal massimo {signedPercent(Number(payload[0].value))}
-                </div>
+                <strong>{shortDate(String(label))}</strong>
+                <dl>
+                  <dt>Dal massimo</dt>
+                  <dd className="neg">{signedPercent(Number(payload[0].value))}</dd>
+                </dl>
               </div>
             ) : null
           }

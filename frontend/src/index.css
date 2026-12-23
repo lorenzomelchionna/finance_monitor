@@ -1,41 +1,47 @@
-/* Design tokens + document shell.
+/* Design tokens and document shell.
  *
- * This replaced the Vite starter stylesheet, which was still shipping a
- * 1126px fixed-width, centre-aligned #root (hence the odd narrow column
- * with dead margins), an unused 56px h1, and leftovers like
- * `#social .button-icon`. A data-dense financial dashboard needs the
- * opposite: full width, left-aligned, tighter type, semantic colour.
+ * One idea runs through the app: what you paid in versus what the market
+ * did with it. --paid is always your money, --pos/--neg always the
+ * market's part. The --series-* colours identify instruments and nothing
+ * else; the order is validated for colour-vision deficiencies on both
+ * surfaces, so don't reshuffle it.
  */
 
 :root {
-  /* Surfaces, from page background upward. Layering by lightness rather
-     than by shadow keeps panels legible on dark without heavy borders. */
-  --bg: #0f1116;
-  --surface: #161922;
-  --surface-2: #1c2029;
-  --surface-hover: #222735;
-  --border: #262b36;
-  --border-strong: #333a49;
+  color-scheme: light dark;
 
-  --text: #e8eaf0;
-  --text-muted: #9aa3b2;
-  --text-faint: #6b7385;
+  --bg: light-dark(#eef2f4, #111a22);
+  --surface: light-dark(#ffffff, #1a242d);
+  --surface-2: light-dark(#f1f5f7, #23303b);
+  --surface-hover: light-dark(#e6ecf0, #2b3a47);
+  --border: light-dark(#dbe3e8, #2c3a46);
+  --border-strong: light-dark(#8797a3, #687c8c);
 
-  --accent: #a06bff;
-  --accent-hover: #b285ff;
-  --accent-bg: rgba(160, 107, 255, 0.14);
-  --accent-border: rgba(160, 107, 255, 0.45);
+  --text: light-dark(#14212b, #e9f0f4);
+  --text-muted: light-dark(#51626f, #a6b6c2);
+  --text-faint: light-dark(#8797a3, #687c8c);
 
-  /* Semantic. Green/red carry meaning, so they are never used for
-     decoration; amber means "needs attention", not "broken". */
-  --pos: #3ddc97;
-  --neg: #ff6b81;
-  --warn: #f0b429;
-  --pos-bg: rgba(61, 220, 151, 0.12);
-  --neg-bg: rgba(255, 107, 129, 0.12);
-  --warn-bg: rgba(240, 180, 41, 0.12);
+  --accent: light-dark(#1d5fc4, #86b6ff);
+  --accent-hover: light-dark(#174fa6, #a3c8ff);
+  --accent-bg: light-dark(#e2ecfb, #23374f);
+  --on-accent: light-dark(#ffffff, #0d1a29);
 
-  /* 4px spacing scale — every gap in the app is one of these. */
+  --paid: light-dark(#7a8d9a, #6d8495);
+  --pos: light-dark(#0a7443, #5fd39a);
+  --neg: light-dark(#c12f38, #ff9191);
+  --warn: light-dark(#8a5a00, #f3c04d);
+  --warn-bg: light-dark(#fdf3dc, #3a3120);
+  --pos-bg: light-dark(#e0f3e9, #1c3a31);
+
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+  --series-4: light-dark(#f2a600, #d28e05);
+  --series-5: light-dark(#ee7fac, #e24d8b);
+  --series-6: light-dark(#008a17, #0aac23);
+  --series-7: light-dark(#6a4ce2, #9887ef);
+  --series-8: light-dark(#ec4647, #eb6263);
+
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -44,51 +50,38 @@
   --s6: 32px;
   --s7: 48px;
 
-  --radius: 10px;
-  --radius-sm: 6px;
+  --radius: 16px;
+  --radius-sm: 8px;
+  --tap: 44px;
 
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font: "Hanken Grotesk Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
 
-  font: 15px/1.5 var(--sans);
-  color-scheme: dark;
+  font: 400 1rem/1.5 var(--font);
   color: var(--text);
   background: var(--bg);
+  -webkit-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
-/* The palette above is the dark theme. Light mode flips surfaces and
-   text while keeping the same semantic roles. */
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f6f7f9;
-    --surface: #ffffff;
-    --surface-2: #f2f4f7;
-    --surface-hover: #eceff4;
-    --border: #e2e5ea;
-    --border-strong: #cbd1da;
-
-    --text: #12151c;
-    --text-muted: #5b6472;
-    --text-faint: #858e9c;
-
-    --accent: #7c3aed;
-    --accent-hover: #6d28d9;
-    --accent-bg: rgba(124, 58, 237, 0.09);
-    --accent-border: rgba(124, 58, 237, 0.35);
-
-    --pos: #0f9d58;
-    --neg: #d93025;
-    --warn: #b7791f;
-    --pos-bg: rgba(15, 157, 88, 0.1);
-    --neg-bg: rgba(217, 48, 37, 0.1);
-    --warn-bg: rgba(183, 121, 31, 0.1);
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
+}
+
+/* Below the sidebar breakpoint the tab bar covers the bottom edge: keep
+   whatever takes focus clear of it. */
+@media (max-width: 999.98px) {
+  html {
+    scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
 }
 
 body {
@@ -96,42 +89,64 @@ body {
   background: var(--bg);
 }
 
-#root {
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-}
-
 h1,
 h2,
 h3 {
   margin: 0;
-  color: var(--text);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
-
 h1 {
-  font-size: 17px;
+  font-size: 1.75rem;
+  font-weight: 650;
 }
 h2 {
-  font-size: 15px;
+  font-size: 1.1875rem;
+  font-weight: 650;
 }
 h3 {
-  font-size: 13px;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
-p {
+p,
+dl,
+dd,
+ul {
   margin: 0;
+  padding: 0;
+}
+ul {
+  list-style: none;
+}
+p {
+  text-wrap: pretty;
 }
 
-button {
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+button,
+input,
+select {
   font: inherit;
+  color: inherit;
 }
 
-/* Keyboard focus stays visible everywhere; the app is form-heavy. */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

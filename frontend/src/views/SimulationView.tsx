@@ -1,67 +1,104 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { usePortfolioHistory, usePortfolioSummary, useRunMontecarlo } from "../api/hooks";
+import { useEffect, useMemo, useState } from "react";
+import {
+  usePortfolioHistory,
+  usePortfolioSummary,
+  useRunMontecarlo,
+  type MonteCarloResponse,
+} from "../api/hooks";
 import { CalibrationNote } from "../components/CalibrationNote";
 import { FanChart } from "../components/FanChart";
-import { amount, money, percent } from "../lib/format";
-import { InfoTip } from "../components/InfoTip";
+import { Loading, Metric, Notice, NumberField, PageHeader, Panel, Segmented } from "../components/ui";
 import { extractErrorMessage } from "../lib/apiError";
-import { parseLocaleNumber } from "../lib/number";
+import { amount, money, percent } from "../lib/format";
+import { parseLocaleNumber, parseMoney } from "../lib/number";
+import { useCompact } from "../lib/useMediaQuery";
+
+const DELAY_MS = 450;
+
+const euro = (v: number) => money(v, "EUR", 0);
 
 export function SimulationView() {
-  const { data: summary } = usePortfolioSummary();
+  const { data: summary, isError: summaryFailed } = usePortfolioSummary();
   const { data: history, isLoading: historyLoading } = usePortfolioHistory();
-  const runMontecarlo = useRunMontecarlo();
+  const { mutate, isPending } = useRunMontecarlo();
+  const compact = useCompact();
 
-  const [seedCapital, setSeedCapital] = useState("0");
-  const [monthlyContribution, setMonthlyContribution] = useState("200");
+  // null = untouched: follows the current portfolio value.
+  const [seedText, setSeedText] = useState<string | null>(null);
+  const [monthly, setMonthly] = useState("200");
   const [years, setYears] = useState("20");
   const [expectedReturn, setExpectedReturn] = useState("7");
   const [volatility, setVolatility] = useState("15");
   const [inflation, setInflation] = useState("2");
+  const [fatTails, setFatTails] = useState(true);
   // Real by default: over 20 years nominal figures flatter the plan.
   const [showReal, setShowReal] = useState(true);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [fatTails, setFatTails] = useState(true);
 
-  // Prefill the seed with the current portfolio value once it loads —
-  // per the plan's v1 scope: "seed = valore portafoglio attuale".
-  useEffect(() => {
-    if (summary && seedCapital === "0") {
-      setSeedCapital(summary.total_value_base.toFixed(2));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summary]);
+  const [result, setResult] = useState<MonteCarloResponse | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setFormError(null);
+  const seed = seedText ?? (summary ? amount(summary.total_value_base) : summaryFailed ? "0" : null);
 
-    const parsed = {
-      seed_capital: parseLocaleNumber(seedCapital),
-      monthly_contribution: parseLocaleNumber(monthlyContribution),
-      years: parseLocaleNumber(years),
-      expected_annual_return: parseLocaleNumber(expectedReturn) / 100,
-      annual_volatility: parseLocaleNumber(volatility) / 100,
-      annual_inflation: parseLocaleNumber(inflation) / 100,
+  // Checked field by field, so the message can name the wrong one.
+  const { body, invalid } = useMemo(() => {
+    const number = (text: string) => (text.trim() ? parseLocaleNumber(text) : NaN);
+    const fields = {
+      "Capitale iniziale": parseMoney(seed ?? ""),
+      "Versamento mensile": parseMoney(monthly),
+      Durata: number(years),
+      Rendimento: number(expectedReturn),
+      Volatilità: number(volatility),
+      Inflazione: number(inflation),
     };
-    if (Object.values(parsed).some((v) => Number.isNaN(v))) {
-      setFormError("Tutti i campi devono essere numeri validi.");
-      return;
-    }
-
-    runMontecarlo.mutate(
-      {
-        ...parsed,
+    const ok: Record<keyof typeof fields, (v: number) => boolean> = {
+      "Capitale iniziale": (v) => v >= 0,
+      "Versamento mensile": (v) => v >= 0,
+      Durata: (v) => Number.isInteger(v) && v >= 1 && v <= 60,
+      Rendimento: Number.isFinite,
+      Volatilità: (v) => v >= 0,
+      Inflazione: (v) => v >= -10 && v <= 100,
+    };
+    const names = Object.keys(fields) as (keyof typeof fields)[];
+    // Still waiting for the portfolio value: not an error, just not yet.
+    const invalid = names.filter(
+      (n) => !(n === "Capitale iniziale" && seed === null) && !(Number.isFinite(fields[n]) && ok[n](fields[n])),
+    );
+    if (seed === null || invalid.length > 0) return { body: null, invalid };
+    return {
+      invalid,
+      body: {
+        seed_capital: fields["Capitale iniziale"],
+        monthly_contribution: fields["Versamento mensile"],
+        years: fields.Durata,
+        expected_annual_return: fields.Rendimento / 100,
+        annual_volatility: fields.Volatilità / 100,
+        annual_inflation: fields.Inflazione / 100,
         n_paths: 10000,
-        distribution: fatTails ? "student_t" : "normal",
+        distribution: fatTails ? ("student_t" as const) : ("normal" as const),
         // ~5 df matches monthly equity returns empirically.
         degrees_of_freedom: 5,
+        // Same draws every time, so a figure only moves when an input does.
+        random_seed: 1,
       },
-      { onError: (err) => setFormError(extractErrorMessage(err)) },
-    );
-  }
+    };
+  }, [seed, monthly, years, expectedReturn, volatility, inflation, fatTails]);
 
-  const result = runMontecarlo.data;
+  // Runs by itself shortly after the last change. The previous result
+  // stays on screen meanwhile, which makes comparing two plans easy.
+  useEffect(() => {
+    if (body === null) return;
+    const timer = setTimeout(() => {
+      mutate(body, {
+        onSuccess: (r) => {
+          setResult(r);
+          setServerError(null);
+        },
+        onError: (err) => setServerError(extractErrorMessage(err)),
+      });
+    }, DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [body, mutate]);
+
   // Everything shown below comes from here, so the real/nominal switch is
   // instant and no figure can be left in the other unit.
   const view = useMemo(() => {
@@ -74,210 +111,178 @@ export function SimulationView() {
       p50: result.p50.map(deflate),
       p75: result.p75.map(deflate),
       p95: result.p95.map(deflate),
-      finalMedian: deflate(result.final_median, last),
-      finalP5: deflate(result.final_p5, last),
-      finalP95: deflate(result.final_p95, last),
-      finalMean: deflate(result.final_mean, last),
+      median: deflate(result.final_median, last),
+      low: deflate(result.final_p5, last),
+      high: deflate(result.final_p95, last),
+      mean: deflate(result.final_mean, last),
       contributed: showReal ? result.total_contributed_real : result.total_contributed,
       probBelow: showReal ? result.prob_below_contributed_real : result.prob_below_contributed,
       years: last / 12,
       priceLevel: result.price_index[last],
     };
   }, [result, showReal]);
-  const totalContributed =
-    (parseLocaleNumber(seedCapital) || 0) +
-    (parseLocaleNumber(monthlyContribution) || 0) * (parseLocaleNumber(years) || 0) * 12;
+
+  const problem =
+    invalid.length > 0
+      ? `Da correggere: ${invalid.map((n) => (n === "Durata" ? "Durata (anni interi, da 1 a 60)" : n)).join(", ")}.`
+      : serverError;
 
   return (
-    <div>
-      <section className="panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <h2>Simulazione Monte Carlo — PAC</h2>
-          </div>
-        </div>
-        <p className="panel-note">
-          Proietta 10.000 possibili traiettorie di un piano di accumulo. Le bande mostrano il
-          ventaglio di esiti plausibili, non una previsione. Gli shock mensili sono indipendenti fra
-          loro: il modello non riproduce i periodi in cui i cali si susseguono.
-        </p>
+    <>
+      <PageHeader title="Simulazione" lead="10.000 futuri possibili del tuo PAC. Un ventaglio di esiti, non una previsione." />
 
-        {historyLoading && <p className="placeholder calibration">Calcolo i parametri dal tuo storico…</p>}
-        {history?.calibration && (
-          <CalibrationNote
-            calibration={history.calibration}
-            onApply={({ volatility: v, expectedReturn: r }) => {
-              setVolatility(amount(v * 100, 1));
-              if (r !== undefined) setExpectedReturn(amount(r * 100, 1));
-            }}
-          />
-        )}
-
-        <form onSubmit={handleSubmit}>
+      <div className="simulation">
+        <Panel title="Il piano" className="plan">
           <div className="form-grid">
-            <label className="field">
-              <span className="field-label">Capitale iniziale (EUR)</span>
-              <input className="input" type="text" inputMode="decimal" value={seedCapital}
-                onChange={(e) => setSeedCapital(e.target.value)} />
-            </label>
-            <label className="field">
-              <span className="field-label">Contributo mensile (EUR)</span>
-              <input className="input" type="text" inputMode="decimal" value={monthlyContribution}
-                onChange={(e) => setMonthlyContribution(e.target.value)} />
-            </label>
-            <label className="field">
-              <span className="field-label">Orizzonte (anni)</span>
-              <input className="input" type="text" inputMode="numeric" value={years}
-                onChange={(e) => setYears(e.target.value)} />
-            </label>
-            <label className="field">
-              <span className="field-label">Rendimento atteso (% annuo, nominale)</span>
-              <input className="input" type="text" inputMode="decimal" value={expectedReturn}
-                onChange={(e) => setExpectedReturn(e.target.value)} />
-            </label>
-            <label className="field">
-              <span className="field-label">Volatilità (% annua)</span>
-              <input className="input" type="text" inputMode="decimal" value={volatility}
-                onChange={(e) => setVolatility(e.target.value)} />
-            </label>
-            <label className="field">
-              <span className="field-label">Inflazione (% annua)</span>
-              <input className="input" type="text" inputMode="decimal" value={inflation}
-                onChange={(e) => setInflation(e.target.value)} />
-            </label>
-            <div className="field">
-              <span className="field-label" aria-hidden="true" />
-              <button type="submit" className="btn btn-primary" disabled={runMontecarlo.isPending}>
-                {runMontecarlo.isPending ? "Simulo…" : "Esegui simulazione"}
-              </button>
-            </div>
+            <NumberField label="Capitale iniziale"
+              invalid={invalid.includes("Capitale iniziale")} suffix="€" value={seed ?? ""} onChange={setSeedText} />
+            <NumberField label="Versamento mensile"
+              invalid={invalid.includes("Versamento mensile")} suffix="€" value={monthly} onChange={setMonthly} />
+            <NumberField label="Durata"
+              invalid={invalid.includes("Durata")} suffix="anni" value={years} onChange={setYears} />
           </div>
-        </form>
-
-        <div className="controls-row" style={{ marginTop: "var(--s4)", marginBottom: 0 }}>
-          <div className="control-group">
-            <span className="control-label">Distribuzione degli shock</span>
-            <div className="segmented">
-              <button type="button" className={fatTails ? "active" : ""} onClick={() => setFatTails(true)}>
-                Code grasse (t di Student)
-              </button>
-              <button type="button" className={!fatTails ? "active" : ""} onClick={() => setFatTails(false)}>
-                Normale (GBM)
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {totalContributed > 0 && (
-          <p className="placeholder" style={{ marginTop: "var(--s4)" }}>
-            Verserai in tutto {money(totalContributed)} nell'orizzonte scelto.
-          </p>
-        )}
-        {formError && <p className="error-banner" style={{ marginTop: "var(--s4)" }}>{formError}</p>}
-      </section>
-
-      {!result && !runMontecarlo.isPending && (
-        <section className="panel">
-          <div className="empty-state">
-            <span className="empty-state-icon" aria-hidden="true">◷</span>
-            <p className="empty-state-title">Nessuna simulazione</p>
-            <p>Imposta i parametri qui sopra e premi "Esegui simulazione".</p>
-          </div>
-        </section>
-      )}
-
-      {result && view && (
-        <>
-          <section className="panel">
-            <div className="panel-header">
-              <div className="panel-title">
-                <h2>Distribuzione a {view.years} anni</h2>
-              </div>
-              <div className="segmented">
-                <button type="button" className={showReal ? "active" : ""} onClick={() => setShowReal(true)}>
-                  Euro di oggi
-                </button>
-                <button type="button" className={!showReal ? "active" : ""} onClick={() => setShowReal(false)}>
-                  Nominali
-                </button>
-              </div>
-            </div>
-            <div className="metric-grid">
-              <div className="metric">
-                <span className="metric-label">Mediana (p50)</span>
-                <span className="metric-value">{money(view.finalMedian, "EUR", 0)}</span>
-              </div>
-              <div className="metric">
-                <span className="metric-label">Scenario sfavorevole (p5)</span>
-                <span className="metric-value">{money(view.finalP5, "EUR", 0)}</span>
-              </div>
-              <div className="metric">
-                <span className="metric-label">Scenario favorevole (p95)</span>
-                <span className="metric-value">{money(view.finalP95, "EUR", 0)}</span>
-              </div>
-              <div className="metric">
-                <span className="metric-label">Media</span>
-                <span className="metric-value">{money(view.finalMean, "EUR", 0)}</span>
-              </div>
-            </div>
-            <p className="placeholder" style={{ marginTop: "var(--s4)" }}>
-              Nel 90% delle traiettorie il valore finale cade fra {money(view.finalP5, "EUR", 0)} e{" "}
-              {money(view.finalP95, "EUR", 0)}, contro {money(view.contributed, "EUR", 0)} versati.{" "}
-              {showReal
-                ? `Cifre in potere d'acquisto di oggi: fra ${view.years} anni quello che ora costa 100 € costerà ${money(100 * view.priceLevel, "EUR", 0)}. Anche i versamenti sono riportati a oggi: l'importo mensile resta fisso, quindi col tempo vale meno.`
-                : "Cifre nominali: gli euro che vedrai sul conto, senza contare quanto saranno aumentati i prezzi."}
-            </p>
-          </section>
-
-          <section className="panel">
-            <div className="panel-header">
-              <div className="panel-title"><h2>Rischio lungo il percorso</h2></div>
-            </div>
-            <div className="metric-grid">
-              <div className="metric">
-                <span className="metric-label">
-                  Perdita max tipica <InfoTip text="Massima discesa da un picco, sulla traiettoria mediana. È il calo che con ogni probabilità dovrai sopportare almeno una volta." />
+          {/* Closed on phones, so the result sits right under the plan. */}
+          <details className="assumptions" open={!compact}>
+            <summary>
+              Ipotesi sul mercato
+              {body && (
+                <span className="muted">
+                  {percent(body.expected_annual_return)} l'anno, inflazione {percent(body.annual_inflation)}
                 </span>
-                <span className="metric-value neg">−{percent(result.median_max_drawdown)}</span>
-              </div>
-              <div className="metric">
-                <span className="metric-label">
-                  Perdita max sfavorevole <InfoTip text="Massima discesa da un picco nel 5% di scenari peggiori. Serve per capire se reggeresti emotivamente il piano." />
-                </span>
-                <span className="metric-value neg">−{percent(result.worst_max_drawdown)}</span>
-              </div>
-              <div className="metric">
-                <span className="metric-label">
-                  Rischio di restare sotto <InfoTip text="Quota di traiettorie che finiscono sotto il totale versato. In euro di oggi vuol dire aver perso potere d'acquisto; in valori nominali, che avresti fatto meglio a tenere i soldi fermi." />
-                </span>
-                <span className="metric-value">{percent(view.probBelow)}</span>
-              </div>
-            </div>
-            <p className="placeholder" style={{ marginTop: "var(--s4)" }}>
-              Il drawdown misura il calo del mercato lungo il percorso, non i versamenti. Le code grasse
-              si vedono soprattutto qui: sul valore finale a 20 anni incidono poco, perché 240 shock
-              mensili si mediano fra loro.
-            </p>
-          </section>
-
-          <section className="panel">
-            <div className="panel-header">
-              <div className="panel-title">
-                <h2>Proiezione nel tempo</h2>
-              </div>
-              <span className="placeholder">{showReal ? "in euro di oggi" : "valori nominali"}</span>
-            </div>
-            <FanChart
-              months={result.months}
-              p5={view.p5}
-              p25={view.p25}
-              p50={view.p50}
-              p75={view.p75}
-              p95={view.p95}
+              )}
+            </summary>
+          <div className="form-grid">
+            <NumberField
+              label="Rendimento"
+              invalid={invalid.includes("Rendimento")}
+              tip="Media annua nominale, cioè senza togliere l'inflazione: a quella pensa il campo accanto."
+              suffix="%"
+              value={expectedReturn}
+              onChange={setExpectedReturn}
             />
-          </section>
-        </>
-      )}
-    </div>
+            <NumberField
+              label="Volatilità"
+              invalid={invalid.includes("Volatilità")}
+              tip="Quanto oscilla il mercato. Un ETF azionario globale sta di solito fra 12% e 18%."
+              suffix="%"
+              value={volatility}
+              onChange={setVolatility}
+            />
+            <NumberField
+              label="Inflazione"
+              invalid={invalid.includes("Inflazione")}
+              tip="Costante per tutta la durata. 2% è l'obiettivo della BCE."
+              suffix="%"
+              value={inflation}
+              onChange={setInflation}
+            />
+          </div>
+          {historyLoading && <p className="muted">Calcolo le cifre del tuo storico…</p>}
+          {history?.calibration && (
+            <CalibrationNote
+              calibration={history.calibration}
+              onApply={({ volatility: v, expectedReturn: r }) => {
+                setVolatility(amount(v * 100, 1));
+                if (r !== undefined) setExpectedReturn(amount(r * 100, 1));
+              }}
+            />
+          )}
+          </details>
+          <details className="more">
+            <summary>Modello statistico</summary>
+            <Segmented
+              label="Distribuzione degli shock"
+              value={fatTails ? "t" : "normal"}
+              onChange={(v) => setFatTails(v === "t")}
+              options={[
+                { value: "t", label: "Code grasse" },
+                { value: "normal", label: "Normale" },
+              ]}
+            />
+            <p>
+              Le code grasse (t di Student) rendono più probabili i crolli, come succede davvero. Gli
+              shock mensili sono indipendenti: il modello non riproduce i periodi in cui i cali si
+              susseguono.
+            </p>
+          </details>
+        </Panel>
+
+        <div className={`results ${isPending || problem ? "stale" : ""}`} aria-busy={isPending}>
+          {problem && <Notice tone="error">{problem}</Notice>}
+          {!view && !problem && <Loading label="Simulo 10.000 scenari" height={480} />}
+          {result && view && (
+            <>
+              <Panel
+                title={`Fra ${view.years.toLocaleString("it-IT")} anni`}
+                aside={
+                  <Segmented
+                    label="Unità"
+                    value={showReal ? "real" : "nominal"}
+                    onChange={(v) => setShowReal(v === "real")}
+                    options={[
+                      { value: "real", label: "Euro di oggi" },
+                      { value: "nominal", label: "Nominali" },
+                    ]}
+                  />
+                }
+              >
+                <p className="muted">In metà degli scenari hai più di</p>
+                <p className="hero-value">{euro(view.median)}</p>
+                <p>
+                  Avrai versato {euro(view.contributed)}. In 9 scenari su 10 finisci fra {euro(view.low)} e{" "}
+                  {euro(view.high)}.
+                </p>
+                <FanChart
+                  months={result.months}
+                  p5={view.p5}
+                  p25={view.p25}
+                  p50={view.p50}
+                  p75={view.p75}
+                  p95={view.p95}
+                  height={compact ? 260 : 360}
+                />
+                <ul className="legend">
+                  <li><span className="line-key" style={{ background: "var(--accent)" }} />Mediana</li>
+                  <li><span className="area-key strong" style={{ background: "var(--accent)" }} />Metà degli scenari</li>
+                  <li><span className="area-key" style={{ background: "var(--accent)" }} />9 scenari su 10</li>
+                </ul>
+                <p className="muted footnote">
+                  {showReal
+                    ? `Cifre in potere d'acquisto di oggi: quello che ora costa 100 € ne costerà ${euro(100 * view.priceLevel)}. Anche i versamenti sono riportati a oggi, perché l'importo mensile resta fisso e col tempo vale meno.`
+                    : "Gli euro che vedrai sul conto, senza contare quanto saranno aumentati i prezzi."}
+                </p>
+              </Panel>
+
+              <Panel title="Quanto può andare male">
+                <dl className="metrics">
+                  <Metric
+                    label="Calo tipico"
+                    tip="Massima discesa da un picco, nello scenario mediano. È il calo che con ogni probabilità dovrai sopportare almeno una volta."
+                    value={`−${percent(result.median_max_drawdown)}`}
+                    tone="neg"
+                  />
+                  <Metric
+                    label="Calo pesante"
+                    tip="Massima discesa da un picco nel 5% di scenari peggiori. Serve per capire se reggeresti il piano."
+                    value={`−${percent(result.worst_max_drawdown)}`}
+                    tone="neg"
+                  />
+                  <Metric
+                    label="Rischio di finire sotto il versato"
+                    tip="Quota di scenari che finiscono sotto il totale versato. In euro di oggi vuol dire aver perso potere d'acquisto; in valori nominali, che avresti fatto meglio a tenere i soldi fermi."
+                    value={percent(view.probBelow)}
+                  />
+                  <Metric
+                    label="Media degli scenari"
+                    tip="Più alta della mediana perché pochi scenari molto fortunati la tirano su. La mediana descrive meglio cosa aspettarsi."
+                    value={euro(view.mean)}
+                  />
+                </dl>
+              </Panel>
+            </>
+          )}
+        </div>
+      </div>
+    </>
   );
 }

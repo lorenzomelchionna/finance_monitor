@@ -27,35 +27,32 @@ export function ContributionBars({
   const zero = (-min / span) * 100;
 
   return (
-    <div>
+    <ul className="bar-list">
       {rows.map((r) => {
         const width = (Math.abs(r.contribution) / span) * 100;
         const negative = r.contribution < 0;
         return (
-          <div key={r.instrument_id} className="contrib-row">
-            <span className="cell-primary">{r.instrument_name}</span>
-            <div className="contrib-track" aria-hidden="true">
-              <div
-                className="contrib-bar"
+          <li key={r.instrument_id}>
+            <span className="bar-name">{r.instrument_name}</span>
+            <span className={`bar-value ${toneOf(r.contribution)}`}>{signedPoints(r.contribution)}</span>
+            <div className="bar-track bare" aria-hidden="true">
+              <span
+                className="bar-fill"
                 style={{
                   left: `${negative ? zero - width : zero}%`,
                   width: `${width}%`,
                   background: negative ? "var(--neg)" : "var(--pos)",
                 }}
               />
-              <div className="contrib-zero" style={{ left: `${zero}%` }} />
+              <span className="bar-zero" style={{ left: `${zero}%` }} />
             </div>
-            <span className={`contrib-value ${toneOf(r.contribution)}`}>
-              {signedPoints(r.contribution)}
-            </span>
-            <span className="contrib-detail">
+            <p className="bar-note">
               {percent(r.cost / totalCost, 0)} del capitale
-              {r.cost > 0 && ` × ${signedPercent(r.pnl / r.cost)} di rendimento`} ·{" "}
-              {signedMoney(r.pnl, currency)}
-            </span>
-          </div>
+              {r.cost > 0 && `, che ha reso ${signedPercent(r.pnl / r.cost)}`} ({signedMoney(r.pnl, currency)})
+            </p>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }

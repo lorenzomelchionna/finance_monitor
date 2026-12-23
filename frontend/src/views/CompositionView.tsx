@@ -1,114 +1,139 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useComposition, useRefreshComposition } from "../api/hooks";
-import { BreakdownBar } from "../components/BreakdownBar";
+import { Icon } from "../components/Icon";
+import { EmptyState, InstrumentPicker, Loading, Notice, PageHeader, Panel } from "../components/ui";
+import { percent } from "../lib/format";
+import { compositionLabel, OTHER } from "../lib/labels";
+import { replaceEtf } from "../lib/router";
+import { useInstrumentColor } from "../lib/useInstrumentColor";
 
-const DIM_LABEL: Record<string, string> = {
-  geography: "Esposizione geografica",
-  sector: "Esposizione settoriale",
-};
+const DIMENSIONS = [
+  { key: "geography", title: "Paesi", empty: "Nessun dato geografico." },
+  { key: "sector", title: "Settori", empty: "Nessun dato settoriale: gli ETF obbligazionari non ne hanno." },
+] as const;
 
-// "portfolio" = aggregate; a number = a single instrument_id.
-type Selection = "portfolio" | number;
+const TOP = 10;
 
-export function CompositionView() {
-  const { data, isLoading, error } = useComposition();
-  const refresh = useRefreshComposition();
-  const [selection, setSelection] = useState<Selection>("portfolio");
+interface Slice {
+  key: string;
+  weight: number;
+}
 
-  const selected = useMemo(() => {
-    if (!data || selection === "portfolio") return null;
-    return data.instruments.find((i) => i.instrument_id === selection) ?? null;
-  }, [data, selection]);
-
-  const selectedName = selected ? selected.name : "Portafoglio";
+/** Ranked bars in a single colour: length already says how much, so more
+ * hues would only suggest a meaning that isn't there. */
+function Ranking({ slices, color }: { slices: Slice[]; color: string }) {
+  const [expanded, setExpanded] = useState(false);
+  // "Other" is a remainder, not a country: always last, whatever its size.
+  const ranked = [
+    ...slices.filter((s) => s.key !== OTHER).sort((a, b) => b.weight - a.weight),
+    ...slices.filter((s) => s.key === OTHER),
+  ];
+  const max = Math.max(...ranked.map((s) => s.weight));
+  const collapsible = ranked.length > TOP + 2;
+  const shown = collapsible && !expanded ? ranked.slice(0, TOP) : ranked;
+  const hidden = ranked.slice(TOP).reduce((s, x) => s + x.weight, 0);
 
   return (
-    <div>
-      <section className="panel">
-        <div className="panel-header">
-          <div className="panel-title"><h2>Composizione (look-through) — {selectedName}</h2></div>
-          <button type="button" className="btn" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
-            {refresh.isPending ? "Aggiorno…" : "Aggiorna composizione"}
-          </button>
-        </div>
-        <p className="placeholder">
-          Pesi geografici e settoriali ricavati per ISIN da JustETF (lista completa, non solo top-4).
-          L'aggregato di portafoglio è pesato sul valore di mercato di ogni posizione. Fonte pubblica
-          non ufficiale: verifica sui factsheet se ti servono precisi.
-        </p>
-        {refresh.data && refresh.data.failed.length > 0 && (
-          <p className="error-banner">
-            Fetch fallito per: {refresh.data.failed.join(", ")}. Riprova o inserisci a mano.
-          </p>
-        )}
+    <>
+      <ul className="ranking">
+        {shown.map((s) => (
+          <li key={s.key}>
+            <span>{compositionLabel(s.key)}</span>
+            <span className="bar-track bare" aria-hidden="true">
+              <span
+                className="bar-fill"
+                style={{
+                  width: `${(s.weight / max) * 100}%`,
+                  background: s.key === OTHER ? "var(--paid)" : color,
+                }}
+              />
+            </span>
+            <span className="num">{percent(s.weight)}</span>
+          </li>
+        ))}
+      </ul>
+      {collapsible && (
+        <button type="button" className="btn btn-quiet" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+          {expanded ? "Mostra solo i primi 10" : `Mostra gli altri ${ranked.length - TOP} (${percent(hidden)})`}
+        </button>
+      )}
+    </>
+  );
+}
 
-        {data && (
-          <div className="chip-row">
-            <button
-              type="button"
-              className={selection === "portfolio" ? "chip active" : "chip"}
-              onClick={() => setSelection("portfolio")}
-            >
-              Portafoglio (aggregato)
-            </button>
-            {data.instruments.map((i) => (
-              <button
-                key={i.instrument_id}
-                type="button"
-                className={selection === i.instrument_id ? "chip active" : "chip"}
-                onClick={() => setSelection(i.instrument_id)}
-              >
-                {i.name}
-                {i.ticker ? ` (${i.ticker})` : ""}
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
+export function CompositionView({ etf }: { etf: number | null }) {
+  const { data, isLoading, error } = useComposition();
+  const refresh = useRefreshComposition();
+  const colorOf = useInstrumentColor();
 
-      {isLoading && <p className="placeholder">Caricamento…</p>}
-      {error && <p className="error-banner">Errore nel caricamento della composizione.</p>}
+  const selected = data?.instruments.find((i) => i.instrument_id === etf) ?? null;
+  const color = selected ? colorOf(selected.instrument_id) : "var(--accent)";
 
-      {data &&
-        (["geography", "sector"] as const).map((dim) => {
-          const slices = selected
-            ? selected.dimensions[dim] ?? []
-            : data.dimensions[dim] ?? [];
-          const isPortfolio = selection === "portfolio";
-          const coverage = data.coverage[dim] ?? 0;
-          const missing = data.missing[dim] ?? [];
-          return (
-            <section className="panel" key={dim}>
-              <div className="panel-header">
-                <div className="panel-title"><h2>{DIM_LABEL[dim]}</h2></div>
-                {isPortfolio && (
-                  <span className="placeholder">copertura {(coverage * 100).toFixed(0)}%</span>
-                )}
-              </div>
-              {slices.length === 0 ? (
-                <p className="placeholder">
-                  Nessun dato {dim === "geography" ? "geografico" : "settoriale"}
-                  {dim === "sector" ? " (es. ETF obbligazionari non hanno settori azionari)." : "."}
-                </p>
-              ) : (
-                <BreakdownBar slices={slices.map((s) => ({ key: s.key, weight: s.weight }))} />
-              )}
-              {isPortfolio && missing.length > 0 && (
-                <p className="placeholder">
-                  Escluso da questa dimensione: {missing.join(", ")}.
-                </p>
-              )}
-            </section>
-          );
-        })}
+  return (
+    <>
+      <PageHeader title="Composizione" lead="Dove sono investiti davvero i tuoi soldi, guardando dentro gli ETF.">
+        <button type="button" className="btn" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+          <Icon name="refresh" size={18} />
+          {refresh.isPending ? "Aggiorno…" : "Aggiorna dati"}
+        </button>
+      </PageHeader>
+
+      {refresh.isError && <Notice tone="error">L'aggiornamento non è riuscito. Riprova fra poco.</Notice>}
+      {refresh.data && refresh.data.failed.length > 0 && (
+        <Notice>Non aggiornati: {refresh.data.failed.join(", ")}. Riprova fra poco.</Notice>
+      )}
+      {isLoading && <Loading label="Carico la composizione" />}
+      {error && <Notice tone="error">La composizione non si è caricata. Ricarica la pagina per riprovare.</Notice>}
 
       {data && data.instruments.length === 0 && (
-        <section className="panel">
-          <p className="placeholder">
-            Nessun dato di composizione. Premi "Aggiorna composizione" per scaricarlo da JustETF.
-          </p>
-        </section>
+        <EmptyState title="Ancora nessun dato">
+          <p>Scarica da JustETF paesi e settori dei tuoi ETF.</p>
+          <button type="button" className="btn btn-primary" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+            Aggiorna dati
+          </button>
+        </EmptyState>
       )}
-    </div>
+
+      {data && data.instruments.length > 0 && (
+        <>
+          <InstrumentPicker
+            allLabel="Portafoglio"
+            items={data.instruments.map((i) => ({
+              id: i.instrument_id,
+              name: i.name,
+              color: colorOf(i.instrument_id),
+            }))}
+            value={selected?.instrument_id ?? null}
+            onChange={(id) => replaceEtf("composizione", id)}
+          />
+          <div className="columns">
+            {DIMENSIONS.map(({ key, title, empty }) => {
+              const slices = (selected ? selected.dimensions[key] : data.dimensions[key]) ?? [];
+              const missing = data.missing[key] ?? [];
+              const coverage = data.coverage[key] ?? 0;
+              return (
+                <Panel
+                  key={key}
+                  title={title}
+                  aside={!selected && coverage < 0.995 && <span className="muted">sul {percent(coverage, 0)} del valore</span>}
+                >
+                  {slices.length === 0 ? (
+                    <p className="muted">{empty}</p>
+                  ) : (
+                    <Ranking key={selected?.instrument_id ?? "all"} slices={slices} color={color} />
+                  )}
+                  {!selected && missing.length > 0 && (
+                    <p className="muted footnote">Non conta {missing.join(", ")}, senza dati per questa voce.</p>
+                  )}
+                </Panel>
+              );
+            })}
+          </div>
+          <p className="muted footnote">
+            Dati di JustETF, fonte pubblica non ufficiale. Per cifre esatte fa fede il factsheet dell'ETF.
+          </p>
+        </>
+      )}
+    </>
   );
 }
